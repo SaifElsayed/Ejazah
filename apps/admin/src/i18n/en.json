@@ -2554,7 +2554,7 @@
         "awaited": "Awaiting the pounds received",
         "awaitedNote": "What one of this enrollment’s orders brought in pounds is not recorded yet, so the amounts computed from it are not shown. What the student gets back is known in their currency.",
         "awaitedLink": "Record it on the payments page",
-        "afterClose": "The case of this enrollment's end was closed, then the outcome of one of its sessions was settled. If the student is owed more here than what was refunded, refund the difference, unless the administration had already decided not to.",
+        "afterClose": "The case of this enrollment's end was closed, then the outcome of one of its sessions was settled. If the student is owed more here than what was refunded, refund the difference, except what the administration had already decided not to refund.",
         "afterCloseFault": "The case of this enrollment's end was closed, then the outcome of one or more of its sessions was settled. Refund what is still to be refunded of “Owed to the student”, and do not take off it what the administration had refunded by its own decision. If nothing is left of it, close the case.",
         "awaitsRuling": "One of this enrollment's sessions is under a dispute that waits for its ruling, and this amount may change after it. Rule on the dispute before you close the case.",
         "awaitsReview": "One of this enrollment's sessions is in the review queue, its outcome not settled yet, and this amount may change once it is. Settle it on the “Session review” page before you close the case.",

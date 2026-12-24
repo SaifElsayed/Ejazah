@@ -102,27 +102,16 @@ describe("the certificate's words (T037)", () => {
     expect(said).not.toMatch(/رِجَال|رَجُل|رجال/u);
   });
 
-  it.each([
-    // The Prophet ﷺ, two rows of narrators, the grantor.
-    ['٢', [['محمد ﷺ'], ['عثمان', 'علي', 'أبي'], ['زر', 'السلمي'], ['المجيز']]],
-    // What the chain names above him is not counted.
-    [
-      '١',
-      [['رَبُّ العَالَمِينَ ﷻ'], ['جبريل عليه السلام'], ['رَسُولُ اللهِ'], ['علي'], ['المجيز']],
-    ],
-    ['١', [['سيدنا محمد صَلَّى اللهُ عَلَيْهِ وَسَلَّمَ'], ['عثمان'], ['المجيز']]],
-    ['١', [['جبريل'], ['النبي محمد عليه الصلاة والسلام'], ['عثمان'], ['المجيز']]],
-    // A chain that begins with the Companions; a later name is no naming of him.
-    ['٢', [['عثمان', 'علي'], ['عبد النبي محمد'], ['المجيز']]],
-    ['١٠', [['محمد ﷺ'], ...Array.from({ length: 10 }, () => ['الشيخ']), ['المجيز']]],
-    ['١', [['محمد ﷺ'], ['عثمان'], ['محمد رسول الله خان']]],
-  ])(
-    'counts between the grantor and the Prophet ﷺ, neither of them in it: %s',
-    (count, generations) => {
-      const { chainLine } = certificateWords({ ...ASKED, generations });
-      expect(chainLine).toContain(`ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ${count}.`);
-    },
-  );
+  // What is counted, and by which names of the Prophet ﷺ: `chain-count.spec.ts`.
+  it('prints the count in Arabic figures, and no count where it is not known', () => {
+    const lineOf = (generations: WordsOf['generations']) =>
+      certificateWords({ ...ASKED, generations }).chainLine;
+    const ten = Array.from({ length: 10 }, () => ['الشيخ']);
+    expect(lineOf([['محمد ﷺ'], ...ten, ['المجيز']])).toContain(
+      'ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ١٠.',
+    );
+    expect(lineOf([...ten, ['المجيز']])).toMatch(/مِنَ المُجِيزِ إِلَى رَسُولِ اللهِ ﷺ\.$/u);
+  });
 
   it('prints a day in both calendars with its weekday, read in UTC', () => {
     expect(day('2026-11-11')).toEqual({

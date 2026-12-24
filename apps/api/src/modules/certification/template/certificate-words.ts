@@ -9,6 +9,8 @@
 // line gives the number of the generations in between (005:T055), never of «men»: a woman may stand in
 // it. An `en` row stored before T038 prints the template's English branch, which takes no word from here.
 
+import { generationsBetween } from './chain-count.js';
+
 /** A date as the certificate prints it, in both calendars (FR-IJAZAH-2), and its day of the week. */
 export interface PrintedDate {
   readonly weekday: string;
@@ -92,21 +94,11 @@ const GRANTOR = {
   female: { label: 'المُجِيزَةُ', of: 'المُجِيزَةِ' },
 } as const;
 
-/** What names the Prophet ﷺ in a transcribed generation, its vowel marks aside. */
-const THE_PROPHET = /ﷺ|صل[ىي] الله عليه|رسول الله|^(?:سيدنا|نبينا|النبي) محمد/u;
-const MARKS = /[\u064B-\u0652\u0670\u0640]/gu;
-
-/**
- * The generations between the grantor and the Prophet ﷺ, neither of them counted, as the people of the
- * readings count a chain («بيني وبين النبي ﷺ أربعة عشر», Ibn al-Jazari's Nashr): the Companions who
- * share a row are one. A chain that does not name him begins below him.
- */
-function generationsBetween(chain: WordsOf['generations']): string {
-  const below = chain.slice(0, -1);
-  const prophet = below.findIndex((names) =>
-    names.some((name) => THE_PROPHET.test(name.replaceAll(MARKS, ''))),
-  );
-  return new Intl.NumberFormat('ar-EG-u-nu-arab').format(below.length - prophet - 1);
+/** Nothing where the chain's count is not known. */
+function countOf(chain: WordsOf['generations']): string {
+  const between = generationsBetween(chain);
+  if (between === null) return '';
+  return `، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ${new Intl.NumberFormat('ar-EG-u-nu-arab').format(between)}`;
 }
 
 /** The number as stored, read in groups of four. */
@@ -132,7 +124,7 @@ export function certificateWords(of: WordsOf): CertificateWords {
     riwaya,
     tariq,
     grantorLabel: grantor.label,
-    chainLine: `* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ ${grantor.of} إِلَى رَسُولِ اللهِ ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ${generationsBetween(of.generations)}.`,
+    chainLine: `* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ ${grantor.of} إِلَى رَسُولِ اللهِ ﷺ${countOf(of.generations)}.`,
     beforeName: `الحَمْدُ للهِ وَحْدَهُ، وَالصَّلَاةُ وَالسَّلَامُ عَلَى مَنْ لَا نَبِيَّ بَعْدَهُ، أَمَّا بَعْدُ: فَقَدْ ${student.read} عَلَيَّ / `,
     afterName: [
       ` ${subject} كَامِلًا غَيْبًا عَنْ ظَهْرِ قَلْبٍ، ${riwaya}${tariq === null ? '' : ` ${tariq}`}،`,

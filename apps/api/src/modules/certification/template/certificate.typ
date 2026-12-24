@@ -14,7 +14,7 @@
 // file, the one source the request's text fallback reads too: the owner's approved text of 2026-12-15
 // (`ejazah-tools\redesign-build\r4\lane-e\certificate-text.md`). This file holds no Arabic sentence of
 // its own but the running header's. The English branch, its words here, is reached only by a row
-// stored in English before T038; it alone prints the number of generations.
+// stored in English before T038; it prints the number of all the chain's.
 //
 // THE CHAIN, from its origin down to the grantor. A generation of one name is a box; a generation of
 // several is a row of boxes joined by a bus line (ADR 0004 D3). The first generations are centred, one
@@ -327,7 +327,7 @@
   align(center, text(size: 12.5pt, weight: "bold", fill: green, "The chain of transmission"))
 }
 
-// The line under the chain. The count of generations is the English branch's alone.
+// The line under the chain. The Arabic one's count is its own words' (`chain-count.ts`).
 #let chain-line = block(width: 100%, if ar {
   text(size: 11.5pt, fill: red, [#words.chainLine <chain-line>])
 } else {

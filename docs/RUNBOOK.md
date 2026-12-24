@@ -1329,7 +1329,8 @@ user the API runs as; root must not run files that user can change, or a hole in
 becomes the whole server. So `<checkout>` above is a second one (about 0.7 GB):
 
 ```bash
-git clone --depth 1 https://github.com/SaifElsayed/Ejazah.git /opt/ijazah-backup
+# --branch: until the first release reaches `main`, `main` has no backup script
+git clone --depth 1 --branch develop https://github.com/SaifElsayed/Ejazah.git /opt/ijazah-backup
 cd /opt/ijazah-backup && HUSKY=0 pnpm install --frozen-lockfile --ignore-scripts --filter ijazah --filter '@ijazah/api...'
 chmod -R go-w /opt/ijazah-backup
 ```
