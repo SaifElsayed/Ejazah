@@ -215,7 +215,8 @@ import {
   createAssessmentEnds,
   type DeleteProgrammeCard,
   endProgramme,
-  feeReturnsOf,
+  type AssessmentFeeStandsOf,
+  feeOnCloseOf,
   noProgrammeCardYet,
   type ProgrammeCloseDependencies,
   type ProgrammeEndStore,
@@ -1320,13 +1321,16 @@ class ProgrammeOffers {
 
   /**
    * 006:T080 (`carried-fee.service.ts`): the earlier enrollment whose fee a package booked again
-   * carries, looked for and written now where the booking found none. Both accounts are locked.
+   * carries, looked for and written now where the booking found none, or where the one it wrote was
+   * refunded since: another, or none. Both accounts are locked.
    */
   async #carriedFee(tx: Transaction, enrollment: OfferEnrollment): Promise<string | null> {
     if (enrollment.assessmentKind !== 'none') return null;
-    if (enrollment.feeFrom != null) return enrollment.feeFrom;
-    const feeFrom = await carriedFeeOf(tx, enrollment, this.#dependencies.feeKept);
-    if (feeFrom !== null) await writeCarriedFee(tx, enrollment.id, feeFrom);
+    const { feeKept } = this.#dependencies;
+    const written = enrollment.feeFrom ?? null;
+    if (written !== null && (await feeKept?.(tx, written)) !== false) return written;
+    const feeFrom = await carriedFeeOf(tx, enrollment, feeKept);
+    if (feeFrom !== written) await writeCarriedFee(tx, enrollment.id, written, feeFrom);
     return feeFrom;
   }
 
@@ -3800,7 +3804,12 @@ export async function readProgramme(
   const pausedAt = view.state === 'paused' ? view.pausedAt : null;
   // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the teacher's two fields, never read for the student.
   const isTeacher = userId === view.teacherUserId;
-  const feeOf = feeEnrollmentOf(view);
+  // 006:T080: a carried fee refunded before the offer comes off it no more (`#carriedFee`).
+  const carriedRefunded =
+    view.state === 'awaiting_offer' &&
+    view.feeFrom != null &&
+    (await dependencies.feeKept?.(tx, view.feeFrom)) === false;
+  const feeOf = carriedRefunded ? null : feeEnrollmentOf(view);
   // 006:T049 (SRS DEC-140; FR-796 as amended, FR-801): one read for the notes both parties see and
   // for the offer form's prefill, whatever the assessment was.
   const notes = await store.pairNotesOf(tx, notesPairOf(view));
@@ -4077,6 +4086,8 @@ export interface ProgrammeAdminReadPayments extends Pick<
   ) => Promise<readonly ProgrammeOrderRow[]>;
   /** Whether an `assessment` release is written for the enrollment. */
   readonly assessmentReleased: (tx: Transaction, enrollmentId: string) => Promise<boolean>;
+  /** 006:T079: `assessmentFeeStandsOf`, as the decision reads it. */
+  readonly feeStands?: AssessmentFeeStandsOf;
 }
 
 /** What the administrator's reads read of booking's rows and the owners' entries. */
@@ -4108,11 +4119,8 @@ export interface ProgrammeAdminReadStore {
     enrollmentId: string,
     answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
-  /** 006:T079: `feeReturnsOf`, the decision's own rule, and the latest `no_offer` extension. */
-  feeReturns(
-    tx: Transaction,
-    programme: Pick<ProgrammeView, 'enrollmentId' | 'assessmentKind'>,
-  ): Promise<boolean>;
+  /** 006:T079: the decision's own rule of the fee, and the latest `no_offer` extension. */
+  readonly feeOnClose: typeof feeOnCloseOf;
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
@@ -4145,7 +4153,7 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   pausedPage,
   programmesAmong: queuedProgrammesAmong,
   assessmentOutcome: assessmentOutcomeHeld,
-  feeReturns: feeReturnsOf,
+  feeOnClose: feeOnCloseOf,
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   namesOf: displayNamesOf,
   clock: clockTimestamp,
@@ -4166,7 +4174,7 @@ export interface ProgrammeAdminReads {
 const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
 
 /** 006:T079 (SRS DEC-183): what an open `no_offer` item's decision rests on. */
-type OpenNoOffer = Required<Pick<ProgrammeRequestItem, 'offerStillOpen' | 'returnsFee'>>;
+type OpenNoOffer = Pick<ProgrammeRequestItem, 'offerStillOpen' | 'feeOnClose'>;
 
 /** An item as the administrator's reads show it; `assessmentHeld` on a `no_offer` one only. */
 function requestItemOf(
@@ -4214,14 +4222,20 @@ export function createProgrammeAdminReads(dependencies: {
   const renewals =
     dependencies.renewals ??
     createRenewals({ settings: dependencies.settings, payee: payments.payee });
-  const held = async (tx: Transaction, enrollmentId: string): Promise<boolean> =>
-    (await store.assessmentOutcome(tx, enrollmentId, await answerHoursOf(dependencies.settings)))
-      .kind === 'delivered';
+  /** Whether the assessment was held; undefined on a package booked again, which has none (FR-761). */
+  const held = async (
+    tx: Transaction,
+    { enrollmentId, assessmentKind }: Pick<ProgrammeView, 'enrollmentId' | 'assessmentKind'>,
+  ): Promise<boolean | undefined> => {
+    if (assessmentKind === 'none') return undefined;
+    const answerHours = await answerHoursOf(dependencies.settings);
+    return (await store.assessmentOutcome(tx, enrollmentId, answerHours)).kind === 'delivered';
+  };
   const nameIn = (names: ReadonlyMap<string, string>, userId: string) => ({
     displayName: names.get(userId) ?? '',
   });
   // 006:T079 (SRS DEC-183): whether the teacher may still send the offer, by `programme.offer`'s own
-  // window, and whether approving the item gives the assessment's fee back.
+  // window, and what approving the item does with the assessment's fee.
   const openNoOfferOf = async (
     tx: Transaction,
     view: ProgrammeView,
@@ -4236,9 +4250,10 @@ export function createProgrammeAdminReads(dependencies: {
       },
       store,
     );
+    const feeOnClose = await store.feeOnClose(tx, view, payments.feeStands);
     return {
       offerStillOpen: window.delivered && offerInTime(window, at),
-      returnsFee: await store.feeReturns(tx, view),
+      ...(feeOnClose === null ? {} : { feeOnClose }),
     };
   };
 
@@ -4288,8 +4303,7 @@ export function createProgrammeAdminReads(dependencies: {
       // Bounded by the page: one read each where the item's kind needs it.
       const items: ProgrammesQueueOutput['items'] = [];
       for (const { programme, item } of shown) {
-        const assessmentHeld =
-          item?.kind === 'no_offer' ? await held(tx, programme.enrollmentId) : undefined;
+        const assessmentHeld = item?.kind === 'no_offer' ? await held(tx, programme) : undefined;
         const payeeVerifiedNow =
           item?.kind === 'pay_blocked'
             ? !(await payments.payee.unverifiedInLiveMode(tx, programme.teacherUserId))
@@ -4320,7 +4334,7 @@ export function createProgrammeAdminReads(dependencies: {
       const month = await payments.monthOrders(tx, enrollmentId, view.monthsPaid + 1, at);
       const assessmentHeld =
         requests.some(({ kind }) => kind === 'no_offer') || view.state === 'closed'
-          ? await held(tx, enrollmentId)
+          ? await held(tx, view)
           : undefined;
       const openNoOffer = requests.some(
         ({ kind, status }) => kind === 'no_offer' && status === 'open',

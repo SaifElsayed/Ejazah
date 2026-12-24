@@ -45,6 +45,16 @@ export async function notifiedSessionsOf(
   }));
 }
 
+/** 005:T052: the start of a session `userId` is a party of, null once it is no longer to be held. */
+export async function scheduledStartOf(
+  tx: Pick<Transaction, 'session'>,
+  userId: string,
+  sessionId: string,
+): Promise<Date | null> {
+  const [session] = await notifiedSessionsOf(tx, userId, [sessionId]);
+  return session?.scheduled === true ? session.startsAt : null;
+}
+
 /** A move request as a row of the centre names it. */
 export interface NotifiedMoveRequestRow {
   readonly sessionId: string;

@@ -3020,7 +3020,9 @@
         "fee": {
           "held": "The teacher's share of the assessment fee becomes due once the complaint window has passed; nothing is refunded to the student automatically.",
           "returns": "The assessment fee goes back to the student in full, and the teacher has no share of it: the case “Assessment fee refund request” opens by itself, and the administration refunds the amount from it.",
+          "askedBack": "A case about the assessment fee is already open: the fee is decided there, and no second case opens.",
           "missed": "The student missed the assessment, so its fee is not refunded, and the teacher’s share of it becomes due once the complaint window has passed.",
+          "carried": "This package was booked with no new assessment, so nothing of the earlier assessment fee is refunded.",
           "free": "The assessment was free: no fee, and no share for the teacher.",
           "refunded": "The assessment fee was already refunded."
         }

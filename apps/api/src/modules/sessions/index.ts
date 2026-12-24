@@ -97,7 +97,12 @@ export {
 // valuing of a delivered make-up as the session it makes up.
 export { makeupOriginsAmong } from './sessions.repository.js';
 // 003:T140 B5: the one rule a session counts by, for booking's lists' `counts`.
-export { sessionConsumed, type SessionProgress, sessionProgress } from './progress.js';
+export {
+  recordedOutcomeOf,
+  sessionConsumed,
+  type SessionProgress,
+  sessionProgress,
+} from './progress.js';
 
 /**
  * T004 of specs/004-sessions (`003:T059`, FR-AUTH-14's confirmed part; R-313): an enrollment's
@@ -387,6 +392,7 @@ export {
   type NotifiedMoveRequestRow,
   notifiedSessionsOf,
   type NotifiedSessionRow,
+  scheduledStartOf,
 } from './notified-sessions.repository.js';
 /**
  * T030 of specs/004-sessions (FR-463, FR-465, FR-467; SC-410; Q6 (a)): the one hand-off of a remedy

@@ -1581,8 +1581,9 @@ interface AwaitedOffer {
 }
 
 /**
- * The offer to write, if one waits: the assessment held (its session, or a make-up of it, consumed;
- * none asked of a programme with no assessment) and the offer's time not closed. 006:T079: late, it
+ * The offer to write, if one waits: the assessment held (its session, or a make-up of it, consumed, or
+ * both parties absent from the two, as sessions' `assessmentOutcomeOf` counts it; none asked of a
+ * programme with no assessment) and the offer's time not closed. 006:T079: late, it
  * waits still; an assessment that ended with nothing to offer on is the administration's, not here.
  */
 function awaitedOfferOf(
@@ -1591,9 +1592,11 @@ function awaitedOfferOf(
   now: Date,
 ): AwaitedOffer | undefined {
   if (programme?.state !== 'awaiting_offer' || programme.offerDueAt === null) return undefined;
+  // While the offer is awaited the sessions are the assessment and its make-ups alone.
   const held =
     programme.assessmentKind === 'none' ||
-    sessions.some(({ status }) => status === 'done' || status === 'student_no_show');
+    sessions.some(({ status }) => status === 'done' || status === 'student_no_show') ||
+    sessions.filter(({ status }) => status === 'both_no_show').length > 1;
   const { offerDueAt: dueAt, offerClosesAt: closesAt, offerReportedAt: reportedAt } = programme;
   if (!held || (closesAt !== null && closesAt.getTime() <= now.getTime())) return undefined;
   return { dueAt, closesAt, reportedAt };

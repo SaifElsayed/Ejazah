@@ -7,10 +7,10 @@
 //
 // WHO IS ASKED. A sign-in whose password or provider identity is proven, to an account with a live
 // session, asks before it is issued (`admit`): the devices whose app is open now, those holding an open
-// live stream of a live session. No push is ever sent. None open: it goes in as T284 has it, the last
-// sign-in winning; but not while the account is in a lesson's room, whose device is then no open one
-// (`SIGN_IN_IN_LESSON`). A password reset asks nobody and ends every session, and a new account has
-// nobody to ask: neither comes here.
+// live stream of a live session, or coming back to one the server ended (`LiveRegistry.openAmong`). No
+// push is ever sent. None open: it goes in as T284 has it, the last sign-in winning; but not while the
+// account is in a lesson's room, whose device is then no open one (`SIGN_IN_IN_LESSON`). A password
+// reset asks nobody and ends every session, and a new account has nobody to ask: neither comes here.
 //
 // THE WAIT. The sign-in is refused `SIGN_IN_WAITING` and a request is put up in Redis
 // (`platform/redis/sign-in-requests.ts`) for `sign_in_approval_seconds`, in place of any earlier one.
@@ -78,8 +78,8 @@ const positiveWhole = z.int().positive();
 /** What the question needs of the process: bound by `main.ts`. */
 export interface OpenDevices {
   readonly requests: SignInRequests;
-  /** The sign-in sessions of a person whose app is open now (`LiveRegistry.openSessionsOf`). */
-  readonly openSessionsOf: (userId: string) => readonly string[];
+  /** Of a person's live sign-in sessions, those whose app is open now (`LiveRegistry.openAmong`). */
+  readonly openAmong: (userId: string, live: readonly string[]) => readonly string[];
   /** Whether a person is in a lesson's room now (sessions' `createLessonPresence`). */
   readonly inLesson: (userId: string) => Promise<boolean>;
 }
@@ -102,7 +102,7 @@ export const UNBOUND_OPEN_DEVICES: OpenDevices = {
     withdraw: unbound,
     lastRefusal: unbound,
   },
-  openSessionsOf: unbound,
+  openAmong: unbound,
   inLesson: unbound,
 };
 
@@ -263,10 +263,8 @@ export class SignInRequestsService {
   }
 
   /** The live sessions whose app is open now. */
-  #openOf(userId: string, live: readonly string[]): string[] {
-    return this.#dependencies.openDevices
-      .openSessionsOf(userId)
-      .filter((sessionId) => live.includes(sessionId));
+  #openOf(userId: string, live: readonly string[]): readonly string[] {
+    return this.#dependencies.openDevices.openAmong(userId, live);
   }
 
   /** The seconds the last refusal still holds the account's sign-ins, 0 when it does not. */

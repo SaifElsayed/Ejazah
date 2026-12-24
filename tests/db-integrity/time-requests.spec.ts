@@ -51,6 +51,7 @@ import {
   createTimeRequests,
   type TimeRequestAdmin,
   type TimeRequestServices,
+  type TimeRequestSweep,
 } from '../../apps/api/src/modules/booking/index';
 import { reservedTimesOf } from '../../apps/api/src/modules/sessions/index';
 import {
@@ -76,7 +77,7 @@ import { bindStandInEgpView } from './pricing.fixtures.js';
 bindStandInEgpView();
 
 let database: Database;
-let requests: TimeRequestServices;
+let requests: TimeRequestServices & TimeRequestSweep;
 let admin: TimeRequestAdmin;
 let idempotency: IdempotencyService<Transaction>;
 const lines: Record<string, unknown>[] = [];
@@ -514,8 +515,13 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
   // sender: both of the two are still theirs after one lapses.
   it('gives a request nobody answered back to its sender’s count at the end of its window', async () => {
     const world = await subscription();
-    const left = async () =>
-      (await requests.get(world.studentId, { enrollmentId: world.enrollmentId })).requests;
+    const left = async () => {
+      const { requests: counted } = await requests.get(world.studentId, {
+        enrollmentId: world.enrollmentId,
+      });
+      if (counted === undefined) throw new Error('the sender reads no count of requests');
+      return counted;
+    };
     const all = await left();
     const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
     expect((await left()).left).toBe(all.left - 1);

@@ -55,6 +55,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import {
   type CompensationCase,
   type CompensationReason,
+  compensationCasesOf,
   openCompensationCase,
 } from '../moderation/index.js';
 import { giveBackDiscountUses, type PaidAdditions } from '../pricing/index.js';
@@ -68,6 +69,8 @@ import {
   newTimeBookedAfterPostponement,
   type NotHeldAnswerHours,
   readAnswerHours,
+  recordedOutcomeOf,
+  REMEDY_CASE_REASONS,
   teacherAbsentTwice,
 } from '../sessions/index.js';
 import { type AssessmentRow, assessmentRowOf } from './assessment-claims.repository.js';
@@ -284,24 +287,62 @@ export async function returnUnheldFreeAssessment(
   return returnFreeAssessment(tx, enrollmentId, reason, dependencies);
 }
 
+/** Payments' read, handed in: the assessment's fee was paid and not refunded whole. */
+export type AssessmentFeeStandsOf = (tx: Transaction, enrollmentId: string) => Promise<boolean>;
+
+/**
+ * What closing a request no offer came for does with the assessment's fee: `returns`, a case opens
+ * that asks for it; `asked_back`, a case already open on it decides, and no second one opens;
+ * `kept`, the student missed the assessment.
+ */
+export type FeeOnClose = 'returns' | 'asked_back' | 'kept';
+
+/** The cases that decide the assessment's fee: its own, and those an assessment not held was handed to. */
+const FEE_CASES: ReadonlySet<string> = new Set<CompensationReason>([
+  'assessment_refund_request',
+  ...REMEDY_CASE_REASONS,
+]);
+
+/** The two owners' reads `feeOnCloseOf` takes, faked in a spec. */
+export interface FeeOnCloseReads {
+  readonly chainRowsOf: typeof assessmentChainRowsOf;
+  readonly casesOf: typeof compensationCasesOf;
+}
+
+const feeOnCloseReads: FeeOnCloseReads = {
+  chainRowsOf: assessmentChainRowsOf,
+  casesOf: compensationCasesOf,
+};
+
 /**
  * 006:T079 (the owner, 2026-12-23, «لو الطلب اتقفل لأن المعلم مابعتش، رسوم التقييم ترجع للطالب والمعلم ماياخدش
- * حاجة»; SRS DEC-183): whether the assessment's fee goes back as the administration closes a request no
- * offer came for: a paid one, unless the student missed it (the last of session 1's chain
- * `student_no_show`), whose fee stays as before. Payments releases by the same rule
- * (`share-release.rules.ts`). A free one has no fee; its count is returned by hand (FR-744).
+ * حاجة»; SRS DEC-183): what becomes of the assessment's fee as the administration closes a request no
+ * offer came for. A paid one is asked back, unless the student missed it (`student_no_show` along
+ * session 1's chain, a disputed session by its frozen outcome), as payments releases it
+ * (`assessmentOwed`, `share-release.rules.ts`). Null where there is nothing to give back: a free
+ * assessment (its count is returned by hand, FR-744), a package booked again with none, whose carried fee
+ * stays with the assessment it paid for (DEC-186), or a fee already refunded whole.
  */
-export async function feeReturnsOf(
+export async function feeOnCloseOf(
   tx: Transaction,
   {
     enrollmentId,
     assessmentKind,
   }: { readonly enrollmentId: string; readonly assessmentKind: 'paid' | 'free' | 'none' },
-  chainRowsOf: typeof assessmentChainRowsOf = assessmentChainRowsOf,
-): Promise<boolean> {
-  if (assessmentKind !== 'paid') return false;
+  /** None bound (a spec), the fee stands. */
+  feeStands?: AssessmentFeeStandsOf,
+  { chainRowsOf, casesOf }: FeeOnCloseReads = feeOnCloseReads,
+): Promise<FeeOnClose | null> {
+  if (assessmentKind !== 'paid') return null;
+  if (feeStands !== undefined && !(await feeStands(tx, enrollmentId))) return null;
+  const cases = await casesOf(tx, enrollmentId);
+  if (cases.some(({ status, reason }) => status === 'open' && FEE_CASES.has(reason))) {
+    return 'asked_back';
+  }
   const chain = assessmentChainOf(await chainRowsOf(tx, enrollmentId));
-  return chain.at(-1)?.status !== 'student_no_show';
+  return chain.some((session) => recordedOutcomeOf(session) === 'student_no_show')
+    ? 'kept'
+    : 'returns';
 }
 
 /** What the refund close did. */

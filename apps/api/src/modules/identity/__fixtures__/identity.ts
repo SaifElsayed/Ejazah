@@ -354,7 +354,7 @@ export function buildIdentity(
     sessions,
     openDevices: {
       requests: new MemorySignInRequests(() => clock.now().getTime()),
-      openSessionsOf: () => [...open],
+      openAmong: (_userId, live) => live.filter((sessionId) => open.has(sessionId)),
       inLesson: async (userId) => inLesson.has(userId),
     },
     live,

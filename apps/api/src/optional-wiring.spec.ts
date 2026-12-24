@@ -42,7 +42,7 @@ describe('the optional dependencies the two processes hand in', () => {
   it.each([
     // 002:T285: unbound, a sign-in over a live session fails while one device at a time is on.
     ['main.ts', 'createIdentityServices', 'openDevices.requests'],
-    ['main.ts', 'createIdentityServices', 'openDevices.openSessionsOf'],
+    ['main.ts', 'createIdentityServices', 'openDevices.openAmong'],
     ['main.ts', 'createIdentityServices', 'openDevices.inLesson'],
     ['main.ts', 'createIdentityServices', 'live'],
     ['main.ts', 'createBookingServices', 'chatBlocks'],

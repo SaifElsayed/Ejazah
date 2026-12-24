@@ -16,6 +16,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createProgrammeWindows } from '../../apps/api/src/modules/booking/index.js';
+import { openCompensationCase } from '../../apps/api/src/modules/moderation/index.js';
 import { createNotificationWriter } from '../../apps/api/src/modules/notifications/index.js';
 import { checkoutOrdersAmong } from '../../apps/api/src/modules/payments/index.js';
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
@@ -216,7 +217,7 @@ describe.skipIf(!requested)('the student’s report (006:T079, SRS DEC-183)', ()
         reportedAt,
         assessmentHeld: true,
         offerStillOpen: true,
-        returnsFee: true,
+        feeOnClose: 'returns',
       }),
     ]);
   });
@@ -273,6 +274,78 @@ describe.skipIf(!requested)('the administrator’s decision on it (006:T079, SRS
       }),
     ).toEqual({ status: 'cancelled', cancellationReason: 'assessment_refused' });
     expect(await casesOf(one)).toEqual(cases);
+  });
+
+  // The review of PR #187, 3: the panel says what the close then does.
+  const feeOnCloseOf = async (one: One) => {
+    const page = await world.database.$transaction((tx) =>
+      world.adminReads.get(tx as never, one.id),
+    );
+    return page.requests[0]?.feeOnClose;
+  };
+  const sessionOf = ({ id }: One) =>
+    world.database.session.findFirstOrThrow({ where: { enrollmentId: id }, select: { id: true } });
+
+  it('opens no case for a fee refunded whole, and one for the rest of a fee refunded in part', async () => {
+    for (const [refunded, fee, cases] of [
+      [7_500, undefined, []],
+      [2_500, 'returns', [{ reason: 'assessment_refund_request', status: 'open' }]],
+    ] as const) {
+      const one = await assessed(LATE + 1);
+      const { id: paymentId } = await world.database.payment.findFirstOrThrow({
+        where: { enrollmentId: one.id, kind: 'assessment' },
+        select: { id: true },
+      });
+      await world.refunded(paymentId, refunded);
+      await report(one);
+      expect(await feeOnCloseOf(one)).toBe(fee);
+      const [item] = await itemsOf(one);
+      await decide(item!.id, 'approve');
+      expect(await casesOf(one)).toEqual(cases);
+    }
+  });
+
+  it('opens no second case beside the one the assessment not held was handed to', async () => {
+    const one = await assessed(QUIET + 1);
+    const { id: sessionId } = await sessionOf(one);
+    await world.database.session.update({
+      where: { id: sessionId },
+      data: { status: 'teacher_no_show' },
+    });
+    const { caseId } = await world.database.$transaction((tx) =>
+      openCompensationCase(tx as never, one.id, 'no_free_makeup_time'),
+    );
+    await world.database.sessionRemedy.create({
+      data: {
+        sessionId,
+        kind: 'makeup',
+        status: 'refund_case',
+        caseId,
+        offeredAt: new Date(addHours(new Date(), -2)),
+        choiceClosesAt: new Date(addHours(new Date(), 70)),
+        decidedAt: new Date(),
+        snapshotAnswerWindowHours: 72,
+        snapshotFirstSessionLeadHours: 24,
+      },
+    });
+    expect(await step(one)).toBe('no_offer_raised');
+    expect(await feeOnCloseOf(one)).toBe('asked_back');
+    const [item] = await itemsOf(one);
+    await decide(item!.id, 'approve');
+    expect(await casesOf(one)).toEqual([{ reason: 'no_free_makeup_time', status: 'open' }]);
+  });
+
+  it('keeps the fee of a disputed assessment recorded as missed by the student, as payments does', async () => {
+    const one = await assessed(LATE + 1);
+    await report(one);
+    await world.database.session.update({
+      where: { id: (await sessionOf(one)).id },
+      data: { status: 'disputed', outcomeUnderDispute: 'student_no_show' },
+    });
+    expect(await feeOnCloseOf(one)).toBe('kept');
+    const [item] = await itemsOf(one);
+    await decide(item!.id, 'approve');
+    expect(await casesOf(one)).toEqual([]);
   });
 
   it('waits longer: the student reports again once it is late again, on a new item', async () => {

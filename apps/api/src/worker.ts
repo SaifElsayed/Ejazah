@@ -463,7 +463,7 @@ const jobs: readonly Job[] = [
   // T005 of specs/005-certification (FR-620, R-405, R-406): one notification's push, enqueued by the
   // writer after its producer's commit; idempotent on `pushed_at`; the kind's fixed text in the user's
   // language from the generated copy (checked at start, every text present); a push that the other party
-  // waits (005:T052) is dropped once its join window's minutes pass; ⚠️ the tokens the
+  // waits (005:T052) is dropped once its session's join window ends; ⚠️ the tokens the
   // provider no longer accepts removed through identity, automatically and for good.
   deliverNotification({
     notifications: notifications.createNotificationDeliveries(database),
@@ -471,6 +471,7 @@ const jobs: readonly Job[] = [
     push,
     render: pushCopyRenderer({ ar: copyOf('ar'), en: copyOf('en') }),
     settings,
+    sessionStartOf: (userId, sessionId) => sessions.scheduledStartOf(database, userId, sessionId),
     log,
   }),
   // T008 of specs/005-certification (FR-606, R-401; Q6 (a)): one ijazah's certificate, enqueued after

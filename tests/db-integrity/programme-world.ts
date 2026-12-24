@@ -49,6 +49,7 @@ import {
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
 import {
   assessmentFeeKeptOf,
+  assessmentFeeStandsOf,
   assessmentPaidOf,
   checkoutOrdersAmong,
   createProgrammeCharges,
@@ -279,6 +280,7 @@ export async function programmeWorld() {
       lockOrder: lockedAutomaticOrderStatus,
       expireOrder: expireAutomaticOrder,
     },
+    feeStands: assessmentFeeStandsOf,
   });
   const payee = { unverifiedInLiveMode: async () => false };
 
@@ -463,6 +465,7 @@ export async function programmeWorld() {
       payee,
       monthOrders: programmeMonthOrdersOf,
       ordersOf: enrollmentOrdersOf,
+      feeStands: assessmentFeeStandsOf,
       assessmentReleased: async (tx, enrollmentId) =>
         (await releasesOf(tx, [enrollmentId])).some(({ milestone }) => milestone === 'assessment'),
     },

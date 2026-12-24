@@ -115,7 +115,8 @@ import {
   answerHoursOf,
   assessmentOutcomeHeld,
   type DeleteProgrammeCard,
-  feeReturnsOf,
+  type AssessmentFeeStandsOf,
+  feeOnCloseOf,
   type ProgrammeCloseDependencies,
   endProgramme,
   type ProgrammeEndReason,
@@ -344,8 +345,8 @@ export interface ProgrammeDecisionStore {
     offerDueAt: Date | null,
     offerClosesAt: Date | null,
   ): Promise<void>;
-  /** 006:T079 (SRS DEC-183): `feeReturnsOf`, and moderation's case that asks for the fee's return. */
-  feeReturns(tx: Transaction, facts: ProgrammeFacts): Promise<boolean>;
+  /** 006:T079 (SRS DEC-183): what becomes of the fee, and moderation's case that asks for its return. */
+  readonly feeOnClose: typeof feeOnCloseOf;
   openRefundCase(tx: Transaction, enrollmentId: string): Promise<unknown>;
   writePayBy(tx: Transaction, enrollmentId: string, payByAt: Date): Promise<boolean>;
   /** 006:T017 (Q-e4 (b)): whether a session of the enrollment is scheduled or a remedy open. */
@@ -360,7 +361,7 @@ export const programmeDecisionStore: ProgrammeDecisionStore = {
   decideRequest,
   assessmentOutcome: assessmentOutcomeHeld,
   writeOfferDue,
-  feeReturns: feeReturnsOf,
+  feeOnClose: feeOnCloseOf,
   openRefundCase: (tx, enrollmentId) =>
     openCompensationCase(tx, enrollmentId, 'assessment_refund_request'),
   writePayBy,
@@ -411,6 +412,8 @@ export interface ProgrammeDecisionDependencies {
   readonly charges?: ProgrammeChargeDecisionPayments;
   /** 006:T021: the programme's paid months and first failure, stood in by a spec. */
   readonly chargeStore?: ProgrammeChargeDecisionStore;
+  /** 006:T079: payments' `assessmentFeeStandsOf`, bound by `main.ts`. */
+  readonly feeStands?: AssessmentFeeStandsOf;
 }
 
 /**
@@ -603,19 +606,14 @@ export function createProgrammeDecisions(
     if (from !== null && (facts.state !== from || facts.status !== 'confirmed')) {
       throw refused(LEFT[from]);
     }
-    // Q-B5 (a): no refusal while session 1's make-up is pending (the outcome chain «waiting»).
-    if (
-      noOffer &&
-      decision === 'approve' &&
-      (
-        await store.assessmentOutcome(
-          tx,
-          facts.enrollmentId,
-          await answerHoursOf(dependencies.settings),
-        )
-      ).kind === 'waiting'
-    ) {
-      throw refused('makeup_pending');
+    // Q-B5 (a): no refusal while session 1's make-up is pending (the outcome chain «waiting»); a
+    // package booked again has no session 1 to wait for (006:T028, FR-761).
+    if (noOffer && decision === 'approve') {
+      const answerHours = await answerHoursOf(dependencies.settings);
+      const { kind } = await offerBasisOf(facts, () =>
+        store.assessmentOutcome(tx, facts.enrollmentId, answerHours),
+      );
+      if (kind === 'waiting') throw refused('makeup_pending');
     }
     // 006:T017 (Q-e4 (b), the owner, 2026-11-24): no stop while a paid session can still be given.
     if (
@@ -635,7 +633,10 @@ export function createProgrammeDecisions(
       throw refused('not_open');
     }
     // 006:T079 (SRS DEC-183): the fee of an assessment no offer followed goes back.
-    const refund = noOffer && ending !== null && (await store.feeReturns(tx, facts));
+    const refund =
+      noOffer &&
+      ending !== null &&
+      (await store.feeOnClose(tx, facts, dependencies.feeStands)) === 'returns';
     if (ending !== null) await end(tx, facts.enrollmentId, ending.reason);
     if (refund) await store.openRefundCase(tx, facts.enrollmentId);
     if (order !== null && decision === 'approve') {

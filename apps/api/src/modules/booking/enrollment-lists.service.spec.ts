@@ -2214,6 +2214,10 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
       // An assessment that ended held by nobody is the administration's, no offer to wait for.
       expect(await homeOf(late, [{ ...DONE, status: 'cancelled_by_admin' }])).toBeUndefined();
       expect(await homeOf(late, [{ ...DONE, status: 'student_no_show' }])).toBeDefined();
+      // Both absent: owed one make-up, then as the student's own absence (sessions' `assessmentOutcomeOf`).
+      const missed = { ...DONE, status: 'both_no_show' as const };
+      expect(await homeOf(late, [missed])).toBeUndefined();
+      expect(await homeOf(late, [missed, { ...missed, sequenceNumber: 2 }])).toBeDefined();
       expect(await homeOf({ ...late, assessmentKind: 'none' }, [])).toBeDefined();
     });
 

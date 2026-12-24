@@ -20,6 +20,14 @@ export const LIVE_PING_INTERVAL_MS = 25_000;
 export const LIVE_RECONNECT_AFTER_INACTIVITY_MS = 60_000;
 
 /**
+ * How long an app whose stream the server ended, and every app after the server's own start, still
+ * counts as open while it comes back (002:T285). Over the phone's longest wait before it reopens, its
+ * backoff's 30 s and half as much again (`apps/mobile/src/lib/live-channel.ts`), and the opening itself.
+ * Not a setting, as those are not.
+ */
+export const LIVE_RETURN_GRACE_MS = 60_000;
+
+/**
  * The most events one stream holds unsent; a stream whose reader falls this far behind is ended
  * (`queue_overflow`) rather than held in memory. It protects the API's memory: events are a few per
  * minute per person, so a reader this far behind is not reading.

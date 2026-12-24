@@ -620,7 +620,7 @@ export function assessmentHeld(sessions: readonly ReleaseSession[]): boolean {
  * 006:T079 (SRS DEC-183; DEC-94 as amended): whether the assessment's share is owed where the student
  * did not go on. Closed by the administration because no offer came (`assessment_refused`), the fee
  * goes back to the student and the teacher takes nothing, unless the student missed the assessment;
- * booking's `feeReturnsOf` is the same rule.
+ * booking's `feeOnCloseOf` is the same rule.
  */
 function assessmentOwed(reason: string, sessions: readonly ReleaseSession[]): boolean {
   if (reason !== 'assessment_refused') return assessmentHeld(sessions);

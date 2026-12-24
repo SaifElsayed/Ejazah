@@ -8,8 +8,9 @@
 // package that closes before any payment leaves it to the next one.
 //
 // WHEN. Looked for at the booking and, where none was free then, again as the offer is sent: the earlier
-// offer may have lapsed in between. Both hold both accounts' locks, so two bookings of the pair never take
-// one fee. After the offer it never changes: the price was shown.
+// offer may have lapsed in between. One refunded in between is dropped there, for another or for none.
+// Both hold both accounts' locks, so two bookings of the pair never take one fee. After the offer it
+// never changes: the price was shown.
 //
 // NOT CARRIED: a fee refunded, whole or in part (payments' `assessmentFeeKeptOf`); one the administration
 // decides on (a teacher's refusal, a missing offer, an end by an administrator); another track's; a free

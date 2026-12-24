@@ -24,6 +24,12 @@
 // open after it ends at once too, so `application.close()` (Node's `server.close()`, which waits on
 // a connection still answering) never waits on a stream (FR-429).
 //
+// AN APP THAT IS OPEN (002:T285; SRS DEC-190). A phone reopens by itself a stream the server ended, at a
+// token's expiry as at any other end, within seconds of it; so its app counts as open for
+// `LIVE_RETURN_GRACE_MS` more, until it is back. A server just started has no stream yet and cannot say
+// whose app is open: for as long every session counts so. A stream the phone ended counts no more at
+// once: its app was closed, or left the screen, or lost its connection, which looks the same from here.
+//
 // NOTHING LEAKS. A stream's expiry timer and abort listener are removed when it ends, and its entry
 // leaves both maps then, whether or not anything read it.
 import { type LiveEvent, liveEvent } from '@ijazah/contracts';
@@ -31,7 +37,7 @@ import { type LiveEvent, liveEvent } from '@ijazah/contracts';
 import { LIVE_MAX_CONNECTIONS_SETTING, liveMaxConnections } from '../settings/keys.js';
 import type { SettingsReader } from '../settings/settings-reader.js';
 import type { LiveBus, LiveMessage } from './live-bus.js';
-import { LIVE_STREAM_QUEUE_BOUND } from './live-constants.js';
+import { LIVE_RETURN_GRACE_MS, LIVE_STREAM_QUEUE_BOUND } from './live-constants.js';
 
 /** Why the server ended a stream by itself; the three reasons it logs. */
 export type LiveEndReason = 'connection_cap' | 'queue_overflow' | 'account_restricted';
@@ -158,6 +164,10 @@ export class LiveRegistry {
   readonly #now: () => number;
   /** Each user's open streams, oldest first. */
   readonly #byUser = new Map<string, LiveStream[]>();
+  /** The sign-in sessions whose stream the server ended, each until its app counts as open; oldest first. */
+  readonly #returning = new Map<string, number>();
+  /** Until then a session with no stream may be of an app that has not come back since the start. */
+  readonly #settledAt: number;
   readonly #unsubscribe: () => void;
   #closed = false;
 
@@ -165,6 +175,7 @@ export class LiveRegistry {
     this.#settings = settings;
     this.#log = log;
     this.#now = now ?? (() => Date.now());
+    this.#settledAt = this.#now() + LIVE_RETURN_GRACE_MS;
     this.#unsubscribe = bus.subscribe((message) => this.#deliver(message));
   }
 
@@ -177,13 +188,17 @@ export class LiveRegistry {
   }
 
   /**
-   * 002:T285 (SRS DEC-190): the sign-in sessions of `userId` whose app is open now, each named once: those
-   * holding an open stream in this process. A phone whose connection dropped silently counts until its
-   * stream is ended; one opened a moment ago counts once its stream has.
+   * 002:T285 (SRS DEC-190): of the live sign-in sessions of `userId`, those whose app is open: holding an
+   * open stream in this process, or coming back to one (this file's head). A phone whose connection
+   * dropped silently counts until its stream is ended; one opened a moment ago counts once its stream has.
    */
-  openSessionsOf(userId: string): readonly string[] {
-    const streams = this.#byUser.get(userId) ?? [];
-    return [...new Set(streams.map(({ sessionId }) => sessionId))];
+  openAmong(userId: string, sessionIds: readonly string[]): readonly string[] {
+    const now = this.#now();
+    if (now < this.#settledAt) return [...sessionIds];
+    const streaming = new Set((this.#byUser.get(userId) ?? []).map(({ sessionId }) => sessionId));
+    return sessionIds.filter(
+      (sessionId) => streaming.has(sessionId) || now < (this.#returning.get(sessionId) ?? now),
+    );
   }
 
   /**
@@ -191,7 +206,12 @@ export class LiveRegistry {
    * allows. A missing or invalid setting throws before anything opens; after `endAll`, the stream
    * answered has already ended.
    */
-  async open({ userId, sessionId, expiresAt, signal }: LiveOpening): Promise<AsyncIterable<LiveEvent>> {
+  async open({
+    userId,
+    sessionId,
+    expiresAt,
+    signal,
+  }: LiveOpening): Promise<AsyncIterable<LiveEvent>> {
     const max = await this.#settings.read(LIVE_MAX_CONNECTIONS_SETTING, liveMaxConnections);
     const stream = new LiveStream(userId, sessionId);
     if (this.#closed || signal?.aborted === true) {
@@ -205,9 +225,13 @@ export class LiveRegistry {
       this.#endLogged(oldest, 'connection_cap');
     }
     this.#add(stream);
+    this.#returning.delete(sessionId);
     this.#armExpiry(stream, expiresAt.getTime());
     if (signal !== undefined) {
-      const left = () => this.#remove(stream, () => stream.end());
+      const left = () => {
+        this.#forget(stream);
+        stream.end();
+      };
       signal.addEventListener('abort', left, { once: true });
       stream.onRelease(() => signal.removeEventListener('abort', left));
     }
@@ -219,7 +243,10 @@ export class LiveRegistry {
     const streams = [...(this.#byUser.get(userId) ?? [])];
     for (const stream of streams) {
       this.#remove(stream, () => stream.closeAfter({ type: 'account' }));
-      this.#log.info({ userId, reason: 'account_restricted' }, 'A live stream was ended by the server');
+      this.#log.info(
+        { userId, reason: 'account_restricted' },
+        'A live stream was ended by the server',
+      );
     }
     return streams.length;
   }
@@ -277,10 +304,27 @@ export class LiveRegistry {
     stream.onRelease(() => this.#forget(stream));
   }
 
-  /** Takes `stream` out of the maps and ends it as `finish` says. */
+  /** Takes `stream` out of the maps and ends it as `finish` says: the server's end, never the phone's. */
   #remove(stream: LiveStream, finish: () => void): void {
     this.#forget(stream);
+    this.#expectBack(stream);
     finish();
+  }
+
+  /**
+   * The app of an ended stream counts as open while it comes back, unless another stream already says
+   * whether it is; those whose time passed are dropped.
+   */
+  #expectBack({ userId, sessionId }: LiveStream): void {
+    if (this.#byUser.get(userId)?.some((other) => other.sessionId === sessionId) === true) return;
+    const now = this.#now();
+    for (const [returning, until] of this.#returning) {
+      if (now < until) break;
+      this.#returning.delete(returning);
+    }
+    // Taken out first, so the map stays in the order the times end.
+    this.#returning.delete(sessionId);
+    this.#returning.set(sessionId, now + LIVE_RETURN_GRACE_MS);
   }
 
   #forget(stream: LiveStream): void {
@@ -298,11 +342,14 @@ export class LiveRegistry {
       this.#remove(stream, () => stream.end());
       return;
     }
-    const timer = setTimeout(() => {
-      if (!stream.open) return;
-      if (delay > LONGEST_TIMER_MS) this.#armExpiry(stream, expiresAtMs);
-      else this.#remove(stream, () => stream.end());
-    }, Math.min(delay, LONGEST_TIMER_MS));
+    const timer = setTimeout(
+      () => {
+        if (!stream.open) return;
+        if (delay > LONGEST_TIMER_MS) this.#armExpiry(stream, expiresAtMs);
+        else this.#remove(stream, () => stream.end());
+      },
+      Math.min(delay, LONGEST_TIMER_MS),
+    );
     stream.onRelease(() => clearTimeout(timer));
   }
 }
@@ -334,7 +381,9 @@ export async function* serveLiveEvents(
   log: LiveServeLog,
 ): AsyncGenerator<LiveEvent, void, undefined> {
   if (registry === null || caller.accessExpiresAt === undefined) {
-    throw new Error('The live channel is not bound, or the session does not say when its token expires.');
+    throw new Error(
+      'The live channel is not bound, or the session does not say when its token expires.',
+    );
   }
   const stream = await registry.open({
     userId: caller.userId,

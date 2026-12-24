@@ -1515,6 +1515,7 @@ export interface QueuedProgramme {
   readonly teacherUserId: string;
   readonly state: ProgrammeState;
   readonly pausedAt: Date | null;
+  readonly assessmentKind: AssessmentKind;
 }
 
 /** Of `enrollmentIds`, their undeleted programmes, by enrollment id; none for an empty list. */
@@ -1529,11 +1530,12 @@ export async function queuedProgrammesAmong(
       enrollmentId: true,
       state: true,
       pausedAt: true,
+      assessmentKind: true,
       enrollment: { select: { studentUserId: true, teacherUserId: true } },
     },
   });
   return new Map(
-    rows.map(({ enrollmentId, state, pausedAt, enrollment }) => [
+    rows.map(({ enrollmentId, state, pausedAt, assessmentKind, enrollment }) => [
       enrollmentId,
       {
         enrollmentId,
@@ -1541,6 +1543,7 @@ export async function queuedProgrammesAmong(
         teacherUserId: enrollment.teacherUserId,
         state,
         pausedAt,
+        assessmentKind,
       },
     ]),
   );

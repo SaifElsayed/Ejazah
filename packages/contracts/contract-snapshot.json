@@ -5069,6 +5069,10 @@
           "$.requests[].assessmentHeld": { "type": "boolean" },
           "$.requests[].createdAt": { "required": true, "type": "string" },
           "$.requests[].decidedAt": { "type": "string" },
+          "$.requests[].feeOnClose": {
+            "type": "string",
+            "values": ["asked_back", "kept", "returns"]
+          },
           "$.requests[].kind": {
             "required": true,
             "type": "string",
@@ -5078,7 +5082,6 @@
           "$.requests[].reason": { "type": "string" },
           "$.requests[].reportedAt": { "type": "string" },
           "$.requests[].requestId": { "required": true, "type": "string" },
-          "$.requests[].returnsFee": { "type": "boolean" },
           "$.requests[].status": {
             "required": true,
             "type": "string",
@@ -5129,6 +5132,10 @@
           "$.items[].request.assessmentHeld": { "type": "boolean" },
           "$.items[].request.createdAt": { "required": true, "type": "string" },
           "$.items[].request.decidedAt": { "type": "string" },
+          "$.items[].request.feeOnClose": {
+            "type": "string",
+            "values": ["asked_back", "kept", "returns"]
+          },
           "$.items[].request.kind": {
             "required": true,
             "type": "string",
@@ -5138,7 +5145,6 @@
           "$.items[].request.reason": { "type": "string" },
           "$.items[].request.reportedAt": { "type": "string" },
           "$.items[].request.requestId": { "required": true, "type": "string" },
-          "$.items[].request.returnsFee": { "type": "boolean" },
           "$.items[].request.status": {
             "required": true,
             "type": "string",

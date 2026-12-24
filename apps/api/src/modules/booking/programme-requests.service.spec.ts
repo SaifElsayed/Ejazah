@@ -285,7 +285,7 @@ function decisionWorld(state: ProgrammeState = 'paused', { pending = false } = {
       throw new Error('a stop writes no offer deadline');
     },
     // 006:T079 (rule d): only a no_offer item's approval asks for the fee's return.
-    feeReturns: async () => {
+    feeOnClose: async () => {
       throw new Error('a stop returns no assessment fee');
     },
     openRefundCase: async () => {
@@ -456,7 +456,7 @@ function chargeWorld({
     writeOfferDue: async () => {
       throw new Error('a charge decision writes no offer deadline');
     },
-    feeReturns: async () => {
+    feeOnClose: async () => {
       throw new Error('a charge decision returns no assessment fee');
     },
     openRefundCase: async () => {
@@ -1099,8 +1099,16 @@ const CLAIM_LAPSED_AT = new Date('2026-11-26T10:00:00Z');
 
 function noOfferWorld(
   now: Date,
-  /** 006:T079: the offer's limit (0: open), and whether the assessment's fee goes back. */
-  { limitHours = 0, feeReturns = true }: { limitHours?: number; feeReturns?: boolean } = {},
+  /** 006:T079: the offer's limit (0: open), what becomes of the fee, and how it was assessed. */
+  {
+    limitHours = 0,
+    feeOnClose = 'returns',
+    assessmentKind = 'paid',
+  }: {
+    limitHours?: number;
+    feeOnClose?: 'returns' | 'asked_back' | 'kept' | null;
+    assessmentKind?: 'paid' | 'none';
+  } = {},
 ) {
   const dues: (Date | null)[] = [];
   const closes: (Date | null)[] = [];
@@ -1117,7 +1125,11 @@ function noOfferWorld(
     requestById: async () => item,
     lockProgramme: async () => undefined,
     lockEnrollment: async () => undefined,
-    programmeFactsOf: async () => factsOf('awaiting_offer'),
+    programmeFactsOf: async () => ({
+      ...factsOf('awaiting_offer'),
+      assessmentKind,
+      bookedAt: ASSESSMENT_DELIVERED,
+    }),
     decideRequest: async () => true,
     assessmentOutcome: (readTx, enrollmentId, answerHours) =>
       assessmentOutcomeHeld(readTx, enrollmentId, answerHours, {
@@ -1139,7 +1151,7 @@ function noOfferWorld(
       dues.push(offerDueAt);
       closes.push(offerClosesAt);
     },
-    feeReturns: async () => feeReturns,
+    feeOnClose: async () => feeOnClose,
     openRefundCase: async (_tx, id) => {
       ended.push(`refund case ${id}`);
     },
@@ -1231,9 +1243,22 @@ describe('a claim holds the no_offer decision’s outcome for at most the answer
     ]);
   });
 
-  it('an approval opens no refund case where the fee stays: free, none, or missed by the student (006:T079)', async () => {
-    const { decide, ended } = noOfferWorld(CLAIM_LAPSED_AT, { feeReturns: false });
-    await decide('approve');
+  it.each(['asked_back', 'kept', null] as const)(
+    'an approval opens no refund case where the fee is %s (006:T079)',
+    async (feeOnClose) => {
+      const { decide, ended } = noOfferWorld(CLAIM_LAPSED_AT, { feeOnClose });
+      await decide('approve');
+      expect(ended).toEqual([`cancelled ${ENROLLMENT} assessment_refused`]);
+    },
+  );
+
+  // The review of PR #187, 1: with no session 1 the outcome reads `waiting` for ever.
+  it('an approval on a package booked again ends it: it waits for no assessment', async () => {
+    const { decide, ended } = noOfferWorld(CLAIM_HOLDS_AT, {
+      assessmentKind: 'none',
+      feeOnClose: null,
+    });
+    await expect(decide('approve')).resolves.toMatchObject({ answer: { status: 'approved' } });
     expect(ended).toEqual([`cancelled ${ENROLLMENT} assessment_refused`]);
   });
 });
@@ -1268,7 +1293,7 @@ describe('the extension of a `none` programme’s no_offer item (006:T028, Q-r4)
       writeOfferDue: async (_tx, _id, offerDueAt) => {
         dues.push(offerDueAt);
       },
-      feeReturns: async () => false,
+      feeOnClose: async () => null,
       openRefundCase: async () => undefined,
       writePayBy: async () => {
         throw new Error('a no_offer decision writes no pay-by');

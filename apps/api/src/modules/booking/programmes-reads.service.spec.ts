@@ -795,6 +795,7 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
             teacherUserId: TEACHER,
             state: 'paused' as const,
             pausedAt: new Date('2026-11-20T10:00:00Z'),
+            assessmentKind: 'paid' as const,
           },
         ]),
       ),
@@ -803,7 +804,7 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
       endsAt: new Date('2026-09-30T10:30:00Z'),
     }),
     // 006:T079 (rule d): a paid assessment the student attended.
-    feeReturns: async () => true,
+    feeOnClose: async () => 'returns',
     lastExtendedAt: async () => null,
     namesOf: async (_tx, ids) => {
       asked.push(['namesOf', [...ids].sort()]);
@@ -1076,7 +1077,7 @@ describe('programmes.get (006:T018, FR-727)', () => {
   });
 
   // 006:T079 (SRS DEC-183): what the administrator decides an open item on.
-  it('says of an open no_offer item the student’s report, whether the offer may still come, and whether the fee goes back', async () => {
+  it('says of an open no_offer item the student’s report, whether the offer may still come, and what becomes of the fee', async () => {
     const reportedAt = new Date('2026-12-10T18:05:00Z');
     const awaiting: ProgrammeView = { ...VIEW, state: 'awaiting_offer', offer: null };
     const { store } = adminStoreOf({
@@ -1090,21 +1091,45 @@ describe('programmes.get (006:T018, FR-727)', () => {
     expect(open).toMatchObject({
       reportedAt: reportedAt.toISOString(),
       offerStillOpen: true,
-      returnsFee: true,
+      feeOnClose: 'returns',
     });
-    for (const key of ['reportedAt', 'offerStillOpen', 'returnsFee']) {
+    for (const key of ['reportedAt', 'offerStillOpen', 'feeOnClose']) {
       expect(decided).not.toHaveProperty(key);
     }
     const ended = adminStoreOf({
       viewOf: async () => awaiting,
       requestsOf: async () => [item(1)],
       assessmentOutcome: async () => ({ kind: 'ended', endsAt: ASSESSMENT_END }),
-      feeReturns: async () => false,
+      feeOnClose: async () => null,
     });
-    expect((await adminReads(ended.store).get(tx, ENROLLMENT)).requests[0]).toMatchObject({
-      offerStillOpen: false,
-      returnsFee: false,
+    const [over] = (await adminReads(ended.store).get(tx, ENROLLMENT)).requests;
+    expect(over).toMatchObject({ offerStillOpen: false });
+    expect(over).not.toHaveProperty('feeOnClose');
+  });
+
+  // The review of PR #187, 1: a package booked again has no assessment, so nothing says it was not held.
+  it('says of a package booked again no assessment held or not, and that its offer may still come', async () => {
+    const again: ProgrammeView = {
+      ...VIEW,
+      state: 'awaiting_offer',
+      offer: null,
+      assessmentKind: 'none',
+      bookedAt: NOW,
+    };
+    const { store } = adminStoreOf({
+      viewOf: async () => again,
+      requestsOf: async () => [item(1)],
+      programmesAmong: async (_tx, ids) =>
+        new Map(ids.map((one) => [one, { ...again, enrollmentId: one }])),
+      // What sessions answer of a programme with no session 1.
+      assessmentOutcome: async () => ({ kind: 'waiting' }),
+      feeOnClose: async () => null,
     });
+    const [open] = (await adminReads(store).get(tx, ENROLLMENT)).requests;
+    expect(open).toMatchObject({ kind: 'no_offer', offerStillOpen: true });
+    expect(open).not.toHaveProperty('assessmentHeld');
+    const queued = await adminReads(store).queue(tx, { filter: 'no_offer' });
+    expect(queued.items[0]?.request).not.toHaveProperty('assessmentHeld');
   });
 
   it('answers NOT_FOUND for an enrollment with no programme', async () => {

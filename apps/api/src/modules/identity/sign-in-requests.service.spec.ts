@@ -59,7 +59,7 @@ function fixture({ on = 1, bus = true }: { on?: 0 | 1; bus?: boolean } = {}) {
     },
     openDevices: {
       requests,
-      openSessionsOf: () => [...open],
+      openAmong: (_userId, live) => live.filter((sessionId) => open.has(sessionId)),
       inLesson: async (userId) => lessons.has(userId),
     },
     live: {

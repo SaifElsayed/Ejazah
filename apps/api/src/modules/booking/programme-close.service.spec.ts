@@ -8,12 +8,14 @@ import { addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { ChainSession } from '../sessions/index.js';
 import {
   assessmentOutcomeHeld,
   claimHolds,
   closeAssessmentForRefund,
   createAssessmentEnds,
   closeProgrammes,
+  feeOnCloseOf,
   noTimeCancelOpensAtFor,
   noTimeCancelRefusalOf,
   offerWindowClosesAtOf,
@@ -206,6 +208,91 @@ describe('the assessment’s free return and its refund close (006:T029)', () =>
 // postponement, admitted only once `assessment_no_time_cancel_days` (3) Cairo days have passed since
 // it with no new time booked. Postponed Monday 2026-11-30 10:00 Cairo (08:00 UTC). Written before the
 // rule, run red first; each cause on its own.
+// 006:T079 (SRS DEC-183; the review of PR #187, 3): payments' `assessmentOwed` on the same sessions.
+describe('the assessment’s fee as a request with no offer is closed (006:T079)', () => {
+  const session = (
+    status: ChainSession['status'],
+    more: Partial<ChainSession> = {},
+  ): ChainSession => ({
+    id: PLAIN,
+    sequenceNumber: 1,
+    status,
+    endsAt: NOW,
+    makeupForSessionId: null,
+    remedyStatus: null,
+    ...more,
+  });
+  const openCase = (reason: string, status: 'open' | 'resolved' | 'dismissed' = 'open') => ({
+    caseId: OTHER_PROGRAMME,
+    reason,
+    status,
+    createdAt: NOW,
+  });
+  const feeOnClose = (
+    chain: readonly ChainSession[],
+    {
+      assessmentKind = 'paid',
+      stands = true,
+      cases = [],
+    }: {
+      assessmentKind?: 'paid' | 'free' | 'none';
+      stands?: boolean;
+      cases?: readonly ReturnType<typeof openCase>[];
+    } = {},
+  ) =>
+    feeOnCloseOf(tx, { enrollmentId: PROGRAMME, assessmentKind }, async () => stands, {
+      chainRowsOf: async () => chain,
+      casesOf: async () => [...cases],
+    });
+
+  it.each([
+    ['held', [session('done')], 'returns'],
+    ['the teacher absent', [session('teacher_no_show')], 'returns'],
+    ['the student absent', [session('student_no_show')], 'kept'],
+    [
+      'the student absent from its make-up',
+      [
+        session('teacher_no_show', { remedyStatus: 'booked' }),
+        session('student_no_show', {
+          id: OTHER_PROGRAMME,
+          sequenceNumber: 2,
+          makeupForSessionId: PLAIN,
+        }),
+      ],
+      'kept',
+    ],
+    [
+      'under dispute, recorded as the student absent',
+      [session('disputed', { outcomeUnderDispute: 'student_no_show' })],
+      'kept',
+    ],
+    [
+      'under dispute, recorded as held',
+      [session('disputed', { outcomeUnderDispute: 'done' })],
+      'returns',
+    ],
+    ['under dispute before its evaluation', [session('disputed')], 'returns'],
+  ] as const)('%s: %s', async (_name, chain, fee) => {
+    expect(await feeOnClose(chain)).toBe(fee);
+  });
+
+  it('nothing to give back where none was paid, or all of it was refunded', async () => {
+    expect(await feeOnClose([session('done')], { assessmentKind: 'free' })).toBeNull();
+    expect(await feeOnClose([], { assessmentKind: 'none' })).toBeNull();
+    expect(await feeOnClose([session('done')], { stands: false })).toBeNull();
+  });
+
+  it.each(['assessment_refund_request', 'no_free_makeup_time', 'refund_choice'])(
+    'an open %s case decides it; closed, or of another matter, the fee is asked for',
+    async (reason) => {
+      const chain = [session('teacher_no_show', { remedyStatus: 'refund_case' })];
+      expect(await feeOnClose(chain, { cases: [openCase(reason)] })).toBe('asked_back');
+      expect(await feeOnClose(chain, { cases: [openCase(reason, 'dismissed')] })).toBe('returns');
+      expect(await feeOnClose(chain, { cases: [openCase('teacher_suspended')] })).toBe('returns');
+    },
+  );
+});
+
 describe('the cancel after the teacher’s postponement with no new time (006:T029, Q-s8)', () => {
   const POSTPONED = new Date('2026-11-30T08:00:00Z');
   const facts = (

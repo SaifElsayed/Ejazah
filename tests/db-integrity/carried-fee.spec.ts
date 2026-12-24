@@ -9,7 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { releasesAmong } from '../../apps/api/src/modules/payments/index.js';
-import { addMinutes } from '../../packages/time/src/index.js';
+import { addHours, addMinutes } from '../../packages/time/src/index.js';
 import { acts, EG, key, type One } from './programme-acts.js';
 import { seedWorld } from './programme-seams-world.js';
 
@@ -73,10 +73,19 @@ const again = async (one: One): Promise<One> => ({
   ...one,
   id: await world.bookAgain(one.s, one.on),
 });
-const profileFee = async ({ s, on }: One) =>
-  (await world.as(s, EG).discovery.teacher({ teacherId: on.who.userId })).packages.find(
-    ({ packageId }) => packageId === on.packageId,
-  )?.carriedFee;
+const profileFee = async ({ s, on }: One) => {
+  const { packages } = await world.as(s, EG).discovery.teacher({ teacherId: on.who.userId });
+  const shown = packages.find(({ packageId }) => packageId === on.packageId);
+  return shown !== undefined && 'carriedFee' in shown ? shown.carriedFee : undefined;
+};
+/** The first's assessment's fee given back to him, whole. */
+async function feeRefunded({ id }: One): Promise<void> {
+  const { id: paymentId } = await world.database.payment.findFirstOrThrow({
+    where: { enrollmentId: id, kind: 'assessment' },
+    select: { id: true },
+  });
+  await world.refunded(paymentId, 7_500);
+}
 
 describe.skipIf(!requested)('006:T080: the fee of an assessment he did not go on from', () => {
   it.each([
@@ -252,11 +261,7 @@ describe.skipIf(!requested)('006:T080: the fee of an assessment he did not go on
 
   it('a fee refunded is no more the student’s to take off', async () => {
     const first = await lapsed();
-    const { id: paymentId } = await world.database.payment.findFirstOrThrow({
-      where: { enrollmentId: first.id, kind: 'assessment' },
-      select: { id: true },
-    });
-    await world.refunded(paymentId, 7_500);
+    await feeRefunded(first);
     expect(await profileFee(first)).toBeUndefined();
     const one = await again(first);
     expect(await feeFrom(one.id)).toBeNull();
@@ -264,6 +269,94 @@ describe.skipIf(!requested)('006:T080: the fee of an assessment he did not go on
     await act.pay(one, 'in_full')();
     expect(asked()).toEqual([50_000, 'EGP']);
   });
+
+  // The review of PR #187, 2.
+  it('refunded after the booking and before the offer, it comes off that offer no more', async () => {
+    const first = await lapsed();
+    const one = await again(first);
+    expect((await readBy(one, 'student')).assessmentPaid_piasters).toBe(7_500);
+    await feeRefunded(first);
+    expect((await readBy(one, 'student')).assessmentPaid_piasters).toBe(0);
+    await offer(one, 4);
+    expect(await feeFrom(one.id)).toBeNull();
+    expect((await readBy(one, 'student')).assessmentPaid_piasters).toBe(0);
+    await act.pay(one, 'in_full')();
+    expect(asked()).toEqual([50_000, 'EGP']);
+  });
+
+  it('refunded so, another fee he left with the teacher takes its place', async () => {
+    const first = await lapsed();
+    const second = { ...first, id: await world.assessed(first.s, first.on, 'EG') };
+    await offer(second, 4);
+    await lapse(second);
+    const one = await again(first);
+    expect(await feeFrom(one.id)).toBe(second.id);
+    await feeRefunded(second);
+    await offer(one, 4);
+    expect(await feeFrom(one.id)).toBe(first.id);
+    await act.pay(one, 'in_full')();
+    expect(asked()).toEqual([42_500, 'EGP']);
+  });
+
+  /**
+   * The queue's own row of the enrollment. The shared database holds every earlier run's items, and the
+   * queue goes by the items' ids, which are in the order of time: read from the enrollment's own on.
+   */
+  async function queuedItem(id: string) {
+    const page = await world.database.$transaction((tx) =>
+      world.adminReads.queue(tx, { filter: 'no_offer', cursor: id }),
+    );
+    return page.items.find(({ enrollmentId }) => enrollmentId === id)?.request;
+  }
+
+  // The review of PR #187, 1; SRS DEC-183 and DEC-186 (the owner, 2026-12-24): the package closes, and
+  // the earlier fee stays with the assessment it paid for, whose lesson was given.
+  it.each([['with the earlier fee carried', true] as const, ['with none', false] as const])(
+    'no offer came for the package booked again, %s: the administration closes it, and no case opens',
+    async (_name, carried) => {
+      const first = await lapsed();
+      if (!carried) await feeRefunded(first);
+      const one = await again(first);
+      expect(await feeFrom(one.id)).toBe(carried ? first.id : null);
+      await world.database.enrollment.update({
+        where: { id: one.id },
+        data: { confirmedAt: new Date(addHours(new Date(), -26)) },
+      });
+      await world
+        .as(one.s, EG)
+        .programme.reportLateOffer({ enrollmentId: one.id, idempotencyKey: key() });
+      const { requests, feeFromEnrollmentId } = await world.database.$transaction((tx) =>
+        world.adminReads.get(tx, one.id),
+      );
+      const [item] = requests;
+      expect(item).toMatchObject({ kind: 'no_offer', status: 'open', offerStillOpen: true });
+      expect(item).not.toHaveProperty('assessmentHeld');
+      expect(item).not.toHaveProperty('feeOnClose');
+      expect(feeFromEnrollmentId).toBe(carried ? first.id : undefined);
+      const queued = await queuedItem(one.id);
+      expect(queued).toMatchObject({ requestId: item!.requestId, kind: 'no_offer' });
+      expect(queued).not.toHaveProperty('assessmentHeld');
+      const { answer } = await world.database.$transaction((tx) =>
+        world.decisions.decide(tx, admin, {
+          requestId: item!.requestId,
+          decision: 'approve',
+          reason: 'لم يرد المعلم على الدعم',
+          idempotencyKey: key(),
+        }),
+      );
+      expect(answer.status).toBe('approved');
+      expect(
+        await world.database.enrollment.findUniqueOrThrow({
+          where: { id: one.id },
+          select: { status: true, cancellationReason: true },
+        }),
+      ).toEqual({ status: 'cancelled', cancellationReason: 'assessment_refused' });
+      expect(
+        await world.database.dispute.count({ where: { enrollmentId: { in: [first.id, one.id] } } }),
+      ).toBe(0);
+      expect(await profileFee(first)).toBeUndefined();
+    },
+  );
 
   it('an administrator’s end is his to settle: nothing is carried by itself', async () => {
     const on = await world.teacher('male', 'recitation');

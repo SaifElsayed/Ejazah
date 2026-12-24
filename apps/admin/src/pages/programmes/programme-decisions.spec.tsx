@@ -210,7 +210,7 @@ describe('a no_offer item (FR-706a, FR-709; SRS DEC-112, DEC-183)', () => {
         view: openPage(
           withItem(
             'no_offer',
-            { assessmentHeld: true, offerStillOpen: true, returnsFee: true },
+            { assessmentHeld: true, offerStillOpen: true, feeOnClose: 'returns' },
             { state: 'awaiting_offer' },
           ),
         ).view,
@@ -259,7 +259,7 @@ describe('a no_offer item (FR-706a, FR-709; SRS DEC-112, DEC-183)', () => {
         view: openPage(
           withItem(
             'no_offer',
-            { assessmentHeld: true, reportedAt, offerStillOpen: false, returnsFee: true },
+            { assessmentHeld: true, reportedAt, offerStillOpen: false, feeOnClose: 'returns' },
             { state: 'awaiting_offer' },
           ),
         ).view,
@@ -527,7 +527,15 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
     automatic: false,
     createdAt: daysAgo(45),
   };
-  const FEE_EFFECTS = ['held', 'returns', 'missed', 'free', 'refunded'] as const;
+  const FEE_EFFECTS = [
+    'held',
+    'returns',
+    'askedBack',
+    'missed',
+    'carried',
+    'free',
+    'refunded',
+  ] as const;
 
   async function closedPanel(more: Record<string, unknown>) {
     const api = fakeApi();
@@ -583,14 +591,19 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
     expect(caseButton(panel)).toBeNull();
   });
 
-  it('a programme booked without an assessment speaks of no fee', async () => {
+  // The review of PR #187, 1: it never had an assessment to hold, and its offer may still come.
+  it('a programme booked without an assessment says why it opened, and speaks of no fee', async () => {
     const api = withItem(
       'no_offer',
-      { assessmentHeld: false },
+      { offerStillOpen: true },
       { state: 'awaiting_offer', assessmentKind: 'none', orders: [] },
     );
     const panel = await openItem(api, 'no_offer');
     await panel.findByText(ar('admin.programme.effects.noOffer.approve.close'));
+    expect(panel.getByText(ar('admin.programme.why.noOffer'))).toBeTruthy();
+    expect(panel.getByText(ar('admin.programme.why.offerStillOpen'))).toBeTruthy();
+    expect(panel.queryByText(ar('admin.programme.why.noOfferNotHeld'))).toBeNull();
+    expect(screen.queryByText(ar('admin.programme.row.assessmentNotHeld'))).toBeNull();
     expect(panel.queryByText(ar('admin.programme.compensation.notHeld'))).toBeNull();
     expect(caseButton(panel)).toBeNull();
     for (const effect of FEE_EFFECTS) {
@@ -612,9 +625,16 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
   });
 
   it.each([
-    ['no_offer', 'returns', { assessmentHeld: true, returnsFee: true }, {}],
-    ['no_offer', 'returns', { assessmentHeld: false, returnsFee: true }, {}],
-    ['no_offer', 'missed', { assessmentHeld: true, returnsFee: false }, {}],
+    ['no_offer', 'returns', { assessmentHeld: true, feeOnClose: 'returns' }, {}],
+    ['no_offer', 'returns', { assessmentHeld: false, feeOnClose: 'returns' }, {}],
+    ['no_offer', 'askedBack', { assessmentHeld: false, feeOnClose: 'asked_back' }, {}],
+    ['no_offer', 'missed', { assessmentHeld: true, feeOnClose: 'kept' }, {}],
+    [
+      'no_offer',
+      'carried',
+      { offerStillOpen: true },
+      { assessmentKind: 'none', orders: [], feeFromEnrollmentId: O_ASSESSMENT },
+    ],
     ['no_offer', 'free', { assessmentHeld: true }, { assessmentKind: 'free', orders: [] }],
     ['no_offer', 'refunded', { assessmentHeld: false }, { orders: [REFUNDED] }],
     ['pay_blocked', 'held', {}, {}],

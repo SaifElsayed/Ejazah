@@ -400,7 +400,7 @@ const services = {
       // 002:T285: a sign-in asks the account's open device, this process's streams saying which is.
       openDevices: {
         requests: signInRequests,
-        openSessionsOf: (userId) => liveRegistry.openSessionsOf(userId),
+        openAmong: (userId, live) => liveRegistry.openAmong(userId, live),
         inLesson: sessionsModule.createLessonPresence({ database, settings }),
       },
       marks,
@@ -860,6 +860,8 @@ const adminServices = {
         lockOrder: payments.lockedAutomaticOrderStatus,
         expireOrder: payments.expireAutomaticOrder,
       },
+      // 006:T079 (SRS DEC-183): no case opens for a fee already refunded whole.
+      feeStands: payments.assessmentFeeStandsOf,
     }),
     ...booking.createProgrammeAdminReads({
       settings,
@@ -867,6 +869,7 @@ const adminServices = {
         payee: programmePayee,
         monthOrders: payments.programmeMonthOrdersOf,
         ordersOf: payments.enrollmentOrdersOf,
+        feeStands: payments.assessmentFeeStandsOf,
         assessmentReleased: async (tx, enrollmentId) =>
           (await payments.releasesOf(tx, [enrollmentId])).some(
             ({ milestone }) => milestone === 'assessment',

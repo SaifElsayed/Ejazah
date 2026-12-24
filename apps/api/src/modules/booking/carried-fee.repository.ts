@@ -68,18 +68,19 @@ export async function feeTakenByOf(
   return row?.enrollmentId ?? null;
 }
 
-/** The fee written on a programme that still awaits its offer and carries none. */
+/** The fee written on a programme that still awaits its offer, in place of the one it carries (`was`). */
 export async function writeCarriedFee(
   tx: Pick<Transaction, 'programme'>,
   enrollmentId: string,
-  feeFrom: string,
+  was: string | null,
+  feeFrom: string | null,
 ): Promise<void> {
   await tx.programme.updateMany({
     where: {
       enrollmentId,
       state: 'awaiting_offer',
       assessmentKind: 'none',
-      feeFromEnrollmentId: null,
+      feeFromEnrollmentId: was,
     },
     data: { feeFromEnrollmentId: feeFrom },
   });

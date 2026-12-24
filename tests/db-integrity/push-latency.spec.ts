@@ -75,6 +75,7 @@ import {
 } from '../../apps/api/src/modules/notifications/index.js';
 import {
   createSessionsServices,
+  scheduledStartOf,
   type SessionsServices,
   sessionsStore,
 } from '../../apps/api/src/modules/sessions/index.js';
@@ -605,6 +606,7 @@ beforeAll(async () => {
     push,
     render: pushCopyRenderer({ ar: copyOf('ar'), en: copyOf('en') }),
     settings: seeded,
+    sessionStartOf: (userId, sessionId) => scheduledStartOf(database, userId, sessionId),
     log: SILENT,
     clock,
   });

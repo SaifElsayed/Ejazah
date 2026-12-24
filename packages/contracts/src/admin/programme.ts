@@ -71,7 +71,7 @@ export const programmeRequestItem = z.object({
   /**
    * 006:T018 (PR #158 r1 Q-R1 (b)): on a `no_offer` item only, whether the assessment was held
    * (session 1's outcome chain consumed, `done` or `student_no_show`); false is «the assessment was
-   * not held; the fee is unreleased» (T021).
+   * not held; the fee is unreleased» (T021). Absent on a package booked again, which has none.
    */
   assessmentHeld: z.boolean().optional(),
   /**
@@ -82,11 +82,12 @@ export const programmeRequestItem = z.object({
   /** On an open `no_offer` item: the teacher may still send the offer, which closes the item. */
   offerStillOpen: z.boolean().optional(),
   /**
-   * On an open `no_offer` item: its approval gives the assessment's fee back (the enrollment's
-   * `assessment_refund_request` case opens and no share is released). False where nothing was paid, or
-   * the student missed the assessment.
+   * On an open `no_offer` item, what its approval does with the paid assessment's fee: `returns`, the
+   * enrollment's `assessment_refund_request` case opens and no share is released; `asked_back`, a case
+   * already open on the fee decides, and no second one opens; `kept`, the student missed the
+   * assessment. Absent where there is no fee to give back: none paid, or refunded whole already.
    */
-  returnsFee: z.boolean().optional(),
+  feeOnClose: z.enum(['returns', 'asked_back', 'kept']).optional(),
 });
 
 /** One row of the queue, oldest first: how late it is reads from its time. */

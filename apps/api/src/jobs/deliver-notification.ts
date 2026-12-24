@@ -28,10 +28,11 @@
 // title or a body never reaches a log (R-SEC-2).
 //
 // A PUSH THAT IS TRUE FOR A WHILE (005:T052; SRS DEC-192). The two that say the other party waits in the
-// session go out to wake a sleeping phone, and are never told late: they are good for the join window's
-// minutes (`join_window_minutes`) from their recording, the provider is told how long is left, and one
-// whose time passed in a retry or a re-send is skipped (`no_longer_true`). Their title names the other
-// party by the title of their gender, the recipient's own: the two of a session are of one gender.
+// session go out to wake a sleeping phone, and are never told late: they are good until the session's
+// join window ends (its start and `join_window_minutes`), the provider is told how long is left, and one
+// whose time passed in a retry or a re-send, or whose session is no longer on, is skipped
+// (`no_longer_true`). Their title names the other party by the title of their gender, the recipient's
+// own: the two of a session are of one gender.
 import { addMinutes } from '@ijazah/time';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { z } from 'zod';
@@ -62,7 +63,7 @@ const WAITING_KINDS: ReadonlySet<NotificationKind> = new Set([
   'session_student_waiting',
 ]);
 
-/** 005:T052: how long after its recording a waiting push may still be sent. */
+/** 005:T052: how long after its session's start a waiting push may still be sent. */
 export const WAITING_PUSH_VALID_SETTING = 'join_window_minutes';
 
 const wholeMinutes = z.int().nonnegative();
@@ -81,6 +82,9 @@ export interface PushRecipient {
   /** Each token decrypted from `device_push_tokens.token_encrypted`, with its platform. */
   readonly targets: readonly PushTarget[];
 }
+
+/** 005:T052: the start of a session of the user's, null once it is no longer to be held; sessions'. */
+export type SessionStartOf = (userId: string, sessionId: string) => Promise<Date | null>;
 
 /** What the job asks of identity, implemented by identity and handed in by `worker.ts`. */
 export interface PushRecipients {
@@ -108,8 +112,9 @@ export interface DeliverNotificationOptions {
   readonly recipients: PushRecipients;
   readonly push: PushPort;
   readonly render: PushRenderer;
-  /** 005:T052: `join_window_minutes`, read for a waiting push. */
+  /** 005:T052: `join_window_minutes` and the session's start, read for a waiting push. */
   readonly settings: SettingsReader;
+  readonly sessionStartOf: SessionStartOf;
   readonly log: DeliveryLog;
   readonly clock?: () => Date;
 }
@@ -191,6 +196,7 @@ export function deliverNotification({
   push,
   render,
   settings,
+  sessionStartOf,
   log,
   clock = () => new Date(),
 }: DeliverNotificationOptions): Job {
@@ -199,10 +205,16 @@ export function deliverNotification({
   };
 
   /** 005:T052: the whole seconds a waiting push is still good for, 0 once it is not; else undefined. */
-  async function validFor({ kind, createdAt }: NotificationDelivery): Promise<number | undefined> {
+  async function validFor({
+    kind,
+    userId,
+    payload: { sessionId },
+  }: NotificationDelivery): Promise<number | undefined> {
     if (!WAITING_KINDS.has(kind)) return undefined;
+    const startsAt = sessionId === undefined ? null : await sessionStartOf(userId, sessionId);
+    if (startsAt === null) return 0;
     const minutes = await settings.read(WAITING_PUSH_VALID_SETTING, wholeMinutes);
-    return secondsUntil(addMinutes(createdAt, minutes), clock());
+    return secondsUntil(addMinutes(startsAt, minutes), clock());
   }
 
   async function pruneStale(

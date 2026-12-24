@@ -217,6 +217,13 @@ export function feeOf({
     : 'paid';
 }
 
+const FEE_ON_CLOSE: Readonly<Record<NonNullable<ProgrammeRequestItem['feeOnClose']>, MessageKey>> =
+  {
+    returns: 'admin.programme.effects.fee.returns',
+    asked_back: 'admin.programme.effects.fee.askedBack',
+    kept: 'admin.programme.effects.fee.missed',
+  };
+
 /** What approving a refusal or a lapsed offer does to the assessment's fee; nothing without one. */
 function feeEffect(
   programme: ProgrammeDetail,
@@ -227,16 +234,15 @@ function feeEffect(
       return ['admin.programme.effects.fee.free'];
     case 'refunded':
       return ['admin.programme.effects.fee.refunded'];
+    // 006:T080 (SRS DEC-186): booked again, it may carry an earlier assessment's fee, which stays.
     case 'none':
-      return [];
+      return request.kind === 'no_offer' && programme.feeFromEnrollmentId !== undefined
+        ? ['admin.programme.effects.fee.carried']
+        : [];
     // A `pay_blocked` item's offer was sent after the assessment: the fee is the teacher's part.
     case 'paid':
       if (request.kind === 'pay_blocked') return ['admin.programme.effects.fee.held'];
-      return [
-        request.returnsFee === true
-          ? 'admin.programme.effects.fee.returns'
-          : 'admin.programme.effects.fee.missed',
-      ];
+      return request.feeOnClose === undefined ? [] : [FEE_ON_CLOSE[request.feeOnClose]];
   }
 }
 

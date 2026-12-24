@@ -92,19 +92,99 @@ describe('the live registry (T063, FR-427, FR-428)', () => {
   });
 
   // 002:T285 (SRS DEC-190).
-  it('names the sessions whose app is open now, each once, another person’s never', async () => {
-    const f = fixture();
-    const gone = new AbortController();
-    expect(f.registry.openSessionsOf(A)).toEqual([]);
-    await f.open(A, 'a-1');
-    await f.open(A, 'a-1');
-    await f.open(A, 'a-2', { signal: gone.signal });
-    await f.open(B);
-    expect(f.registry.openSessionsOf(A)).toEqual(['a-1', 'a-2']);
-    gone.abort();
-    expect(f.registry.openSessionsOf(A)).toEqual(['a-1']);
-    f.registry.endUser(A);
-    expect(f.registry.openSessionsOf(A)).toEqual([]);
+  describe('whose app is open', () => {
+    const LIVE = ['a-1', 'a-2'];
+    /** A registry and its clock, moved with its timers; past the start's own wait unless `started` now. */
+    function world(rows?: Record<string, unknown>, started = false) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const f = fixture(rows);
+      const pass = (seconds: number) => {
+        f.clock.now += seconds * 1000;
+        vi.advanceTimersByTime(seconds * 1000);
+      };
+      if (!started) pass(60);
+      return {
+        pass,
+        count: () => f.registry.count(A),
+        among: (userId: string, live = LIVE) => f.registry.openAmong(userId, live),
+        /** A stream whose token ends in `minutes`. */
+        open: (sessionId: string, { signal, minutes = 15 }: Opened = {}) =>
+          f.registry.open({
+            userId: A,
+            sessionId,
+            expiresAt: new Date(addMinutes(new Date(f.clock.now), minutes)),
+            ...(signal === undefined ? {} : { signal }),
+          }),
+      };
+    }
+    interface Opened {
+      readonly signal?: AbortSignal;
+      readonly minutes?: number;
+    }
+
+    it('of the live sessions, those holding a stream; another person’s never, and none once the phone left', async () => {
+      const f = world();
+      const gone = new AbortController();
+      expect(f.among(A)).toEqual([]);
+      await f.open('a-1');
+      await f.open('a-1');
+      await f.open('a-2', { signal: gone.signal });
+      expect(f.among(A)).toEqual(LIVE);
+      expect(f.among(A, ['a-2'])).toEqual(['a-2']);
+      expect(f.among(B)).toEqual([]);
+      gone.abort();
+      expect(f.among(A)).toEqual(['a-1']);
+    });
+
+    it('a stream the server ended at its token’s expiry: open while the phone comes back, 60 seconds', async () => {
+      const f = world();
+      await f.open('a-1', { minutes: 1 });
+      f.pass(60);
+      expect(f.count()).toBe(0);
+      expect(f.among(A)).toEqual(['a-1']);
+      f.pass(59);
+      expect(f.among(A)).toEqual(['a-1']);
+      f.pass(1);
+      expect(f.among(A)).toEqual([]);
+    });
+
+    it('back, then closed: no more, whatever was left of the time', async () => {
+      const f = world();
+      const gone = new AbortController();
+      await f.open('a-1', { minutes: 1 });
+      f.pass(60);
+      await f.open('a-1', { signal: gone.signal });
+      gone.abort();
+      expect(f.among(A)).toEqual([]);
+    });
+
+    it('an older stream of the same app that ends beside its new one leaves nothing behind', async () => {
+      const f = world();
+      const gone = new AbortController();
+      await f.open('a-1', { minutes: 1 });
+      await f.open('a-1', { signal: gone.signal });
+      f.pass(60);
+      expect(f.count()).toBe(1);
+      gone.abort();
+      expect(f.among(A)).toEqual([]);
+    });
+
+    it('one more open past the setting: the one it ended is coming back', async () => {
+      const f = world({ live_channel_max_connections_per_user: 1 });
+      await f.open('a-1');
+      await f.open('a-2');
+      expect(f.count()).toBe(1);
+      expect(f.among(A)).toEqual(LIVE);
+    });
+
+    it('a server just started cannot say: every live session, until its phones had their time', async () => {
+      const f = world(undefined, true);
+      expect(f.among(A)).toEqual(LIVE);
+      f.pass(59);
+      expect(f.among(A)).toEqual(LIVE);
+      f.pass(1);
+      expect(f.among(A)).toEqual([]);
+    });
   });
 
   it('ends the oldest of a user’s streams when one more opens past the setting, with one line', async () => {
