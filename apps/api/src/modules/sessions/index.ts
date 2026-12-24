@@ -489,6 +489,11 @@ export { sessionsFor } from './generation.service.js';
  * `advance-remedies` runs (the offers, the frozen remedies' new offers and T015's completion check);
  * a remedy as its parties read it (`RemedyView`, T031); and the lists' `remedyStatus`.
  */
+/**
+ * 004:T111 (SRS DEC-194): where a make-up and a changed time are told, bound by the composition roots
+ * to the notifications' writer.
+ */
+export type { MakeupNotices } from './makeup-notices.js';
 export {
   createRemedyOffer,
   MAKEUP_CHOICE_WINDOW_SETTING,

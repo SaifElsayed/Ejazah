@@ -17,12 +17,16 @@
 // once its session is no longer `scheduled`.
 //
 // THE LOCKS (contracts/kernel.md, the row «an administrator's `sessions.cancel`»; T005's rules).
-// The session is read with no lock only to learn its enrollment; then the enrollment
+// The session is read with no lock only to learn its enrollment and its parties; then (004:T111) both
+// accounts, in id order, which the notices' rows below reference; then the enrollment
 // (`EnrollmentSide.lockEnrollments`), then the session, each `FOR UPDATE`, and the session read again
 // under them (rule 1), so the decision is never made on the first read. The case is opened after
 // the session, as the one order puts `disputes` after `sessions`, and its own enrollment lock is
 // the one already held. The event's insert references the enrollment, the session and the case,
-// each held or written by this transaction, and no account: no `users` row is locked.
+// each held or written by this transaction.
+//
+// THE PUSH (004:T111, SRS DEC-194). `session_time_changed`, naming the session, to both parties, on
+// this transaction, its after-commit list bound by the administrator kind.
 //
 // 006:T029 of specs/006-programme (B-FA; SRS DEC-115; FR-744; T026's Done line; the owner's approval
 // of 2026-12-01): a cancelled free assessment returns its count, `admin_cancelled`, through booking's
@@ -35,9 +39,9 @@
 // this file's one `refusal`; a cancellation writes one of ids and whether the case was opened
 // (an automatic action), never the reason, which the audit entry keeps.
 //
-// THE LIVE EVENT (T066; FR-427; research R-324, item 6; the note under T066, Q3 (a)). Once the
-// writes are done, the session's two participants are read from the session's own copies with no
-// lock (`participantIdsOfSession`; the session row is already held), and `session` is added for both
+// THE LIVE EVENT (T066; FR-427; research R-324, item 6; the note under T066, Q3 (a)). The
+// session's two participants are read from the session's own copies with no lock
+// (`participantIdsOfSession`; they never change), and once the writes are done `session` is added for both
 // to the administrator kind's after-commit list bound to this transaction (`publisherOn`), sent once
 // it commits and dropped on a rollback.
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -49,6 +53,7 @@ import type { Logger } from '../../platform/logging/logger.js';
 import { type CompensationCase, openCompensationCase } from '../moderation/index.js';
 import type { AssessmentSide } from './assessment-not-held.port.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
+import { type MakeupNotices, tell } from './makeup-notices.js';
 import { participantIdsOfSession, type SessionParties } from './participant-events.repository.js';
 import { cancelByAdmin, lockRows } from './remaining-sessions.repository.js';
 import { type SessionToCancel, sessionToCancel } from './session-cancel.repository.js';
@@ -59,6 +64,8 @@ export interface SessionCancelStore {
   sessionToCancel(tx: Transaction, sessionId: string): Promise<SessionToCancel | null>;
   /** T066: the session's two participants, from its own copies, with no lock. */
   partiesOf(tx: Transaction, sessionId: string): Promise<SessionParties | null>;
+  /** T111: both accounts, `FOR UPDATE`, in one call in id order. */
+  lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
   lockSessions(tx: Transaction, ids: readonly string[]): Promise<void>;
   /** Cancels those of `ids` still `scheduled`, `cancelled_by_admin`. */
   cancelByAdmin(tx: Transaction, ids: readonly string[]): Promise<void>;
@@ -71,6 +78,7 @@ export interface SessionCancelStore {
 export const sessionCancelStore: SessionCancelStore = {
   sessionToCancel,
   partiesOf: participantIdsOfSession,
+  lockAccounts: (tx, userIds) => lockRows(tx, 'users', userIds),
   lockSessions: (tx, ids) => lockRows(tx, 'sessions', ids),
   cancelByAdmin,
   openCase: (tx, enrollmentId) => openCompensationCase(tx, enrollmentId, 'admin_cancellation'),
@@ -116,6 +124,7 @@ export function createSessionCancel({
   log,
   clock = clockTimestamp,
   store = sessionCancelStore,
+  notices,
 }: {
   readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments'> &
     Partial<Pick<AssessmentSide, 'returnFreeAssessment'>>;
@@ -123,12 +132,20 @@ export function createSessionCancel({
   /** The database's clock on the call's transaction, the event's instant. */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: SessionCancelStore;
+  /** T111: the notifications' writer; absent, a cancellation pushes nothing. */
+  readonly notices?: MakeupNotices;
 }): SessionCancel {
   return {
     cancel: async (tx, adminId, { sessionId }) => {
       const seen = await store.sessionToCancel(tx, sessionId);
       if (seen === null) throw refusal(log, { adminId, sessionId }, 'NOT_FOUND', 'not_found');
       const { enrollmentId } = seen;
+      // T066: both participants, from the session's own copies, which never change.
+      const parties = await store.partiesOf(tx, sessionId);
+      // A session is never hard-deleted.
+      if (parties === null) throw new Error('sessions: a session read has no participants');
+      const people = [parties.studentUserId, parties.teacherUserId].sort();
+      await store.lockAccounts(tx, people);
       await enrollments.lockEnrollments(tx, [enrollmentId]);
       await store.lockSessions(tx, [sessionId]);
       const session = await store.sessionToCancel(tx, sessionId);
@@ -154,10 +171,8 @@ export function createSessionCancel({
         { adminId, sessionId, enrollmentId, caseId, caseOpened: opened, freeReturned },
         'A session was cancelled by an administrator',
       );
-      // T066: both participants, sent once this transaction commits.
-      const parties = await store.partiesOf(tx, sessionId);
-      // The session was read under its lock above, and a session is never hard-deleted.
-      if (parties === null) throw new Error('sessions: a locked session has no participants');
+      await tell(notices, tx, people, 'session_time_changed', { sessionId, enrollmentId });
+      // T066: sent once this transaction commits.
       publisherOn(tx)?.afterCommit([parties.studentUserId, parties.teacherUserId], {
         type: 'session',
         sessionId,

@@ -13,6 +13,9 @@
 // release follow the new final session by themselves (`lastSessionDateOf`, FR-BOOK-10, FR-MAKEUP-5).
 // (006:T039 of specs/006-programme; ADR 0028 D1) With N weekly times the proposal is booked at the
 // start of the time its `proposed_date` falls on, read by its weekday (`weeklyTimeOn`; ERD §15 rule 95).
+// 004:T111 (SRS DEC-194): each booking of a remedy tells both parties `makeup_booked`, the session
+// the make-up, on its transaction (`makeup-notices.ts`); `run` binds each attempt's after-commit list,
+// so a deadlocked attempt tells nobody. An accepted move (`bookMoveOn`) has its own push.
 // The proposal is booked from `awaiting_choice`, `proposed` or `counter_proposed`, the counter from
 // `counter_proposed` only; any other state (`frozen` included) is refused `REMEDY_NOT_OPEN`, and so
 // (PR #164 r1 Minor 2 (a)) is every booking while the session made up is `disputed` or (T096 of
@@ -116,6 +119,7 @@ import {
 } from '../../platform/db/transaction.repository.js';
 import { DomainError, type ErrorCode } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { keptMakeupTimesOf, type MakeupTimeRow, readSlot, type SlotRow } from '../catalog/index.js';
 import type { RemedyStatus } from './completion.repository.js';
@@ -134,6 +138,7 @@ import {
   type RemedyToBook,
   remedyToBook,
 } from './makeup-booking.repository.js';
+import { type MakeupNotices, onceCommitted, tell } from './makeup-notices.js';
 import { type MakeupOccurrence, type MakeupOccurrences, nearestFree } from './makeup-options.js';
 import {
   lockAccounts,
@@ -304,6 +309,8 @@ export interface MakeupBooking {
   run<T>(
     trace: Pick<MakeupBookingInput, 'remedyId' | 'operation'>,
     work: (tx: Transaction) => Promise<T>,
+    /** T111: the request's list, which the notices' live events join; none for the worker. */
+    live?: LivePublisher,
   ): Promise<T>;
   /** `bookOn` in its own transaction, through `run`. */
   book(input: MakeupBookingInput): Promise<MakeupBooked>;
@@ -377,6 +384,7 @@ export function createMakeupBooking({
   clock = clockTimestamp,
   store = makeupBookingStore,
   occurrences,
+  notices,
 }: {
   readonly transactions: Transactions;
   readonly enrollments: Pick<
@@ -390,6 +398,8 @@ export function createMakeupBooking({
   readonly store?: MakeupBookingStore;
   /** 003:T130: the make-up times' reading a booking on one decides on; required by `bookOnTime`. */
   readonly occurrences?: MakeupOccurrences;
+  /** T111: the notifications' writer; absent, a booking tells nobody. */
+  readonly notices?: MakeupNotices;
 }): MakeupBooking {
   /**
    * Logs the refusal with ids and its reason only (none for the sweep's `MAKEUP_REFUSED`, this
@@ -541,6 +551,7 @@ export function createMakeupBooking({
     await store.recordEvents(tx, [
       { enrollmentId, sessionId, kind: 'makeup_booked', occurredAt: at },
     ]);
+    await tell(notices, tx, parties, 'makeup_booked', { sessionId: makeupSessionId, enrollmentId });
     return {
       remedyId,
       sessionId,
@@ -582,7 +593,8 @@ export function createMakeupBooking({
     if (seen === null) throw refusal({ remedyId, operation }, 'NOT_FOUND', 'not_found');
     const { sessionId, enrollmentId, studentUserId, teacherUserId } = seen;
     const ids = { remedyId, sessionId, enrollmentId, operation };
-    await store.lockAccounts(tx, [studentUserId, teacherUserId].sort());
+    const parties = [studentUserId, teacherUserId].sort();
+    await store.lockAccounts(tx, parties);
     await store.lockTeacherSlots(tx, teacherUserId);
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);
     // A session's enrollment is never deleted (T148 soft-deletes; its terms stay readable).
@@ -659,6 +671,7 @@ export function createMakeupBooking({
     await store.recordEvents(tx, [
       { enrollmentId, sessionId, kind: 'makeup_booked', occurredAt: at },
     ]);
+    await tell(notices, tx, parties, 'makeup_booked', { sessionId: makeupSessionId, enrollmentId });
     return {
       outcome: 'booked',
       booked: {
@@ -675,17 +688,23 @@ export function createMakeupBooking({
   const run = <T>(
     { remedyId, operation }: Pick<MakeupBookingInput, 'remedyId' | 'operation'>,
     work: (tx: Transaction) => Promise<T>,
+    live?: LivePublisher,
   ): Promise<T> =>
-    runRetryingDeadlockOnce(
-      transactions,
-      work,
-      () =>
-        markRefusalLogged(
-          new DomainError('MAKEUP_REFUSED', undefined, {
-            cause: new MakeupRefusedCause({ cause: 'deadlock' }),
-          }),
+    onceCommitted(
+      log,
+      (bound) =>
+        runRetryingDeadlockOnce(
+          transactions,
+          (tx) => bound(tx, () => work(tx)),
+          () =>
+            markRefusalLogged(
+              new DomainError('MAKEUP_REFUSED', undefined, {
+                cause: new MakeupRefusedCause({ cause: 'deadlock' }),
+              }),
+            ),
+          { log, operation, ids: { remedyId } },
         ),
-      { log, operation, ids: { remedyId } },
+      live,
     );
 
   return {

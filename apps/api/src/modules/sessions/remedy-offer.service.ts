@@ -146,6 +146,7 @@ import {
   type ReservedTime,
   reservedTimesOf,
 } from './reservations.service.js';
+import { type MakeupNotices, tell } from './makeup-notices.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 import { partiesSessionsBetween, type SessionTime } from './sessions.repository.js';
 import { weeklyTimesOf } from './remedy-weekly-times.js';
@@ -366,6 +367,8 @@ export interface RemedyOfferDependencies {
    * free make-up time at all to a case (`createRemedyCase`), on the offer's transaction.
    */
   readonly cases?: Pick<RemedyCase, 'handOff'>;
+  /** T111: the notifications' writer; absent, an offer tells nobody. */
+  readonly notices?: MakeupNotices;
 }
 
 /**
@@ -399,7 +402,25 @@ export function createRemedyOffer({
   log,
   occurrences = createMakeupOccurrences({ enrollments, settings }),
   cases = createRemedyCase({ log: { info: () => undefined }, clock }),
+  notices,
 }: RemedyOfferDependencies): RemedyOffer {
+  /** T111: the students told on each transaction, so one act that offers several tells once. */
+  const told = new WeakMap<Transaction, Set<string>>();
+
+  /**
+   * T111 (SRS DEC-194): the student told a make-up is theirs to choose, once per act,
+   * naming the first session offered. A postponed assessment's was told as a changed time.
+   */
+  async function tellProposed(
+    tx: Transaction,
+    { id: sessionId, enrollmentId, studentUserId }: OfferSession,
+  ): Promise<void> {
+    const before = told.get(tx) ?? new Set<string>();
+    if (before.has(studentUserId)) return;
+    told.set(tx, before.add(studentUserId));
+    await tell(notices, tx, [studentUserId], 'makeup_proposed', { sessionId, enrollmentId });
+  }
+
   /** Whether `session` owes a remedy now, its status read under the locks. */
   function owes(session: OfferSession, options: OfferOptions): boolean {
     // T061: the remedy the closing's case held was owed when it was handed; the restore reopens it.
@@ -690,6 +711,7 @@ export function createRemedyOffer({
       );
       return null;
     }
+    if (!reading.postponedAssessment) await tellProposed(tx, session);
     return offeredOf(remedyId, session, row, proposedDate, existing !== null);
   }
 

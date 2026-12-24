@@ -154,6 +154,8 @@ const enrollments = {
 } as unknown as EnrollmentSide;
 
 let handOffs: unknown[] = [];
+let told: unknown[] = [];
+let toldAfter: string | undefined;
 
 function offerOf(change: Partial<RemedyOfferStore> = {}) {
   return createRemedyOffer({
@@ -182,6 +184,13 @@ function offerOf(change: Partial<RemedyOfferStore> = {}) {
         return reading;
       },
     },
+    // T111: the writer, each record with the last step before it.
+    notices: {
+      record: async (_tx, notice) => {
+        told.push(notice);
+        toldAfter = trace.at(-1);
+      },
+    },
     log: {
       warn: (fields: unknown, message: string) => void warnings.push({ fields, message }),
     } as unknown as NonNullable<Parameters<typeof createRemedyOffer>[0]['log']>,
@@ -191,6 +200,7 @@ function offerOf(change: Partial<RemedyOfferStore> = {}) {
 beforeEach(() => {
   trace = [];
   handOffs = [];
+  told = [];
   // The last of four Thursdays, 2026-11-26 09:00 Cairo, a Teacher-No-Show.
   session = {
     id: SESSION,
@@ -1346,5 +1356,55 @@ describe('remedy offer: the placement at the package’s end turned off (004:T09
     };
     expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'kept' });
     expect(switched).toEqual([]);
+  });
+});
+
+// 004:T111 (SRS DEC-194): the student is told a make-up is theirs to choose, once per act.
+describe('the push of an offer (T111)', () => {
+  const FREE_ONE = {
+    kept: 2,
+    minimum: 2,
+    postponedAssessment: false,
+    occurrences: [{ state: 'free' }],
+  } as unknown as typeof reading;
+
+  it('one makeup_proposed to the student, the session the one owed, after the offer is written', async () => {
+    reading = FREE_ONE;
+    await offerOf().offer({} as Transaction, SESSION);
+    expect(told).toEqual([
+      {
+        userId: STUDENT,
+        type: 'makeup_proposed',
+        payload: { sessionId: SESSION, enrollmentId: ENROLLMENT },
+      },
+    ]);
+    expect(toldAfter).toBe('record remedy_offered');
+  });
+
+  it('several sessions offered on one transaction: the first alone is told; another transaction tells again', async () => {
+    reading = FREE_ONE;
+    const offer = offerOf();
+    const act = {} as Transaction;
+    await offer.offerLocked(act, SESSION);
+    await offer.offerLocked(act, SESSION);
+    expect(told).toHaveLength(1);
+    await offer.offerLocked({} as Transaction, SESSION);
+    expect(told).toHaveLength(2);
+  });
+
+  it('a remedy handed to a case, or nothing owed, tells nobody', async () => {
+    reading = { ...FREE_ONE, occurrences: [], endPlacementOff: true };
+    await offerOf().offer({} as Transaction, SESSION);
+    expect(handOffs).toHaveLength(1);
+    session = { ...session!, status: 'done' };
+    await offerOf().offer({} as Transaction, SESSION);
+    expect(told).toEqual([]);
+  });
+
+  it('a postponed assessment’s make-up brings no push to choose it', async () => {
+    reading = { ...FREE_ONE, postponedAssessment: true };
+    session = { ...session!, status: 'postponed' };
+    expect(await offerOf().offer({} as Transaction, SESSION)).not.toBeNull();
+    expect(told).toEqual([]);
   });
 });

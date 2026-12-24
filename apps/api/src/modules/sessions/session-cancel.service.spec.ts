@@ -50,6 +50,9 @@ function world(first: Status | null, again: Status | null = first, opened = true
       journal.push(reads === 1 ? 'read' : 'read again');
       return row(reads === 1 ? first : again);
     },
+    lockAccounts: async (_tx, ids) => {
+      journal.push(`lock users ${ids.join(',')}`);
+    },
     lockSessions: async (_tx, ids) => {
       journal.push(`lock sessions ${ids.join(',')}`);
     },
@@ -85,6 +88,13 @@ function world(first: Status | null, again: Status | null = first, opened = true
     } as unknown as Parameters<typeof createSessionCancel>[0]['log'],
     clock: async () => AT,
     store,
+    // 004:T111 (SRS DEC-194): both told, the ids only.
+    notices: {
+      record: async (_tx, { userId, type, payload }) => {
+        expect(payload).toEqual({ sessionId: SESSION, enrollmentId: ENROLLMENT });
+        journal.push(`tell ${userId} ${type}`);
+      },
+    },
   });
   return { service, journal, logged };
 }
@@ -107,13 +117,15 @@ describe("sessions.cancel (T023, FR-460, kernel.md «an administrator's sessions
     expect(answer).toEqual({ sessionId: SESSION, status: 'cancelled_by_admin', caseId: CASE });
     expect(journal).toEqual([
       'read',
+      'read parties',
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
       `lock enrollments ${ENROLLMENT}`,
       `lock sessions ${SESSION}`,
       'read again',
       `cancel ${SESSION}`,
       `case ${ENROLLMENT}`,
       `events cancelled_by_admin:${SESSION}:${CASE}`,
-      'read parties',
+      ...[STUDENT, TEACHER].sort().map((userId) => `tell ${userId} session_time_changed`),
     ]);
   });
 
@@ -174,6 +186,8 @@ describe("sessions.cancel (T023, FR-460, kernel.md «an administrator's sessions
       );
       expect(journal).toEqual([
         'read',
+        'read parties',
+        `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
         `lock enrollments ${ENROLLMENT}`,
         `lock sessions ${SESSION}`,
         'read again',
@@ -244,7 +258,7 @@ describe('sessions.cancel: the live event (T066)', () => {
     expect((await asAdministratorKind(() => service.cancel(tx, ADMIN, INPUT))).published).toEqual(
       [],
     );
-    expect(journal).not.toContain('read parties');
+    expect(journal.filter((step) => step.startsWith('tell'))).toEqual([]);
   });
 
   it('sends nothing when the call rolls back after the service answered', async () => {
@@ -253,11 +267,11 @@ describe('sessions.cancel: the live event (T066)', () => {
     expect(published).toEqual([]);
   });
 
-  it('reads the parties with no lock, after every write', async () => {
+  it('locks both accounts before the enrollment and the session (004:T111)', async () => {
     const { service, journal } = world('scheduled');
     await asAdministratorKind(() => service.cancel(tx, ADMIN, INPUT));
-    expect(journal.at(-1)).toBe('read parties');
     expect(journal.filter((step) => step.startsWith('lock'))).toEqual([
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
       `lock enrollments ${ENROLLMENT}`,
       `lock sessions ${SESSION}`,
     ]);
@@ -296,6 +310,7 @@ describe('sessions.cancel: a free assessment returned (006:T029, FR-744)', () =>
           enrollmentId: ENROLLMENT,
           status: 'scheduled' as Status,
         }),
+        lockAccounts: async () => undefined,
         lockSessions: async () => undefined,
         cancelByAdmin: async (_tx, ids) => void journal.push(`cancel ${ids.join(',')}`),
         openCase: async () => ({ caseId: CASE, opened: true }),
