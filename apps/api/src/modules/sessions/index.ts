@@ -41,6 +41,8 @@ export { assessmentOutcome } from './assessment-outcome.repository.js';
 // teacher absent twice.
 export { newTimeBookedAfterPostponement, teacherAbsentTwice } from './assessment-outcome.js';
 export { assessmentChainRowsOf } from './assessment-not-held.repository.js';
+// PR #188's third review, finding 2: the statuses that wait in the review queue, for booking's reads.
+export { REVIEW_STATUSES } from './review.repository.js';
 // 006:T079: the chain in order, whose last session says whether the student missed the assessment.
 export { assessmentChainOf } from './assessment-outcome.js';
 // 006:T029 (B-FA lane k; Q-p9 (a)): the agreed claim's label data, `sessions.get`'s own rule, for

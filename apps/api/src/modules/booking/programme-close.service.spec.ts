@@ -16,6 +16,7 @@ import {
   createAssessmentEnds,
   closeProgrammes,
   feeOnCloseOf,
+  feeOwedAfterRuling,
   openFeeCaseAfterRuling,
   noTimeCancelOpensAtFor,
   noTimeCancelRefusalOf,
@@ -293,7 +294,7 @@ describe('the assessment’s fee as a request with no offer is closed (006:T079)
         store: {
           closedForNoOffer: async () => closed,
           programmeFactsOf: async () => ({ assessmentKind: 'paid' }) as never,
-          feeOnClose: async () => fee,
+          feeOwed: async () => fee === 'returns',
           casesOf: async () => [openCase('assessment_refund_request', 'dismissed')],
           openCase: async (_tx, enrollmentId, reason) => {
             opened.push(`${enrollmentId} ${reason}`);
@@ -325,7 +326,7 @@ describe('the assessment’s fee as a request with no offer is closed (006:T079)
         store: {
           closedForNoOffer: async () => false,
           programmeFactsOf: async () => ({ assessmentKind: 'paid' }) as never,
-          feeOnClose: async () => fee,
+          feeOwed: async () => fee === 'returns',
           casesOf: async () => [],
           openCase: async (_tx, enrollmentId, reason) => {
             opened.push(`${enrollmentId} ${reason}`);
@@ -351,7 +352,7 @@ describe('the assessment’s fee as a request with no offer is closed (006:T079)
       store: {
         closedForNoOffer: async () => true,
         programmeFactsOf: async () => ({ assessmentKind: 'paid' }) as never,
-        feeOnClose: async () => 'returns',
+        feeOwed: async (_tx, _facts, _feeStands, { everyCase }) => everyCase,
         casesOf: async () => cases,
         openCase: async (_tx, _enrollmentId, reason) => {
           opened.push(reason);
@@ -361,6 +362,59 @@ describe('the assessment’s fee as a request with no offer is closed (006:T079)
     });
     expect(answer).toBe(opens);
     expect(opened).toEqual(opens ? ['assessment_refund_request'] : []);
+  });
+
+  // PR #188's third review, finding 1: a ruling beside another objection on the same assessment.
+  const disputed = (outcomeUnderDispute?: ChainSession['outcomeUnderDispute']) =>
+    session('disputed', {
+      remedyStatus: 'booked',
+      ...(outcomeUnderDispute === undefined ? {} : { outcomeUnderDispute }),
+    });
+  const makeup = (status: ChainSession['status']) =>
+    session(status, { id: OTHER_PROGRAMME, sequenceNumber: 2, makeupForSessionId: PLAIN });
+  it.each([
+    ['held, no other open', [session('done')], [], true],
+    ['the student absent', [session('student_no_show')], [], false],
+    [
+      'its make-up held, the assessment recorded as the teacher absent and disputed',
+      [disputed('teacher_no_show'), makeup('done')],
+      [],
+      true,
+    ],
+    [
+      'its make-up held, the assessment disputed before its evaluation',
+      [disputed(), makeup('done')],
+      [],
+      true,
+    ],
+    // Won, that ruling asks for the fee itself; lost, the fee is kept.
+    [
+      'its make-up held, the assessment recorded as the student absent and disputed',
+      [disputed('student_no_show'), makeup('done')],
+      [],
+      false,
+    ],
+    [
+      'its make-up missed by the student, the assessment still disputed',
+      [disputed('teacher_no_show'), makeup('student_no_show')],
+      [],
+      false,
+    ],
+    [
+      'a case already open on it',
+      [disputed('teacher_no_show'), makeup('done')],
+      [openCase('assessment_refund_request')],
+      false,
+    ],
+  ])('the fee owed back after a ruling: %s', async (_name, chain, cases, owed) => {
+    expect(
+      await feeOwedAfterRuling(
+        tx,
+        { enrollmentId: PROGRAMME, assessmentKind: 'paid' },
+        async () => true,
+        { chainRowsOf: async () => chain, casesOf: async () => cases },
+      ),
+    ).toBe(owed);
   });
 
   it('nothing to give back where none was paid, or all of it was refunded', async () => {

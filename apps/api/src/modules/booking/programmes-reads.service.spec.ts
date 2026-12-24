@@ -804,7 +804,7 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
       endsAt: new Date('2026-09-30T10:30:00Z'),
     }),
     // 006:T079 (rule d): a paid assessment the student attended, with no dispute.
-    assessmentDisputed: async () => false,
+    assessmentWaitsFor: async () => null,
     feeOnClose: async () => 'returns',
     lastExtendedAt: async () => null,
     namesOf: async (_tx, ids) => {
@@ -921,7 +921,7 @@ describe('programmes.queue (006:T018, FR-727)', () => {
     // PR #187's third review, finding 2: its dispute open, nobody knows yet.
     const disputed = adminStoreOf({
       assessmentOutcome: async () => ({ kind: 'waiting' }),
-      assessmentDisputed: async () => true,
+      assessmentWaitsFor: async () => 'ruling',
     });
     const { items } = await adminReads(disputed.store).queue(tx, { filter: 'no_offer' });
     expect(items[0]?.request).toMatchObject({ assessmentDisputed: true });
@@ -1088,6 +1088,17 @@ describe('programmes.get (006:T018, FR-727)', () => {
       assessmentHeld: false,
       feeCaseOpen: true,
     });
+    // PR #188's third review, finding 2: in the review queue, nobody knows yet whether it was held.
+    const { store: underReview } = adminStoreOf({
+      viewOf: async () => closed,
+      assessmentOutcome: store.assessmentOutcome,
+      assessmentWaitsFor: async () => 'review',
+      feeOnClose: async () => 'asked_back',
+    });
+    const waiting = await adminReads(underReview).get(tx, ENROLLMENT);
+    for (const key of ['assessmentHeld', 'assessmentDisputed', 'feeCaseOpen']) {
+      expect(waiting).not.toHaveProperty(key);
+    }
     const released = adminPaymentsOf({ assessmentReleased: async () => true });
     expect(await adminReads(store, released).get(tx, ENROLLMENT)).not.toHaveProperty(
       'assessmentHeld',
