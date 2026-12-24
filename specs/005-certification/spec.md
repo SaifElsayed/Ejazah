@@ -336,7 +336,7 @@ effect without a deployment.
 
 **The settings page**
 
-- **FR-624**: Administrators MUST see every setting of SRS §3.14 with its value, default, unit and what it governs, and change it within its declared range with a mandatory reason; each change audited with the old and new values; no deployment (FR-ADMIN-9, §3.14).
+- **FR-624**: Administrators MUST see every setting of SRS §3.14 with its value, default, unit and what it governs, and change it within its declared range with a mandatory reason; each change audited with the old and new values; no deployment (FR-ADMIN-9, §3.14). *(Amended 2026-12-24, the owner; `002:` T291: a length of time reads in days, hours and minutes, the change says the unit its number is typed in, and a setting is found by the words of its name.)*
 
 **Proofs and confinement**
 

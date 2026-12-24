@@ -45,6 +45,7 @@ import {
   labelKey,
   NO_LIMIT_KEYS,
   parsedDraft,
+  typedHint,
   valueText,
   warningsOf,
   warningWords,
@@ -129,6 +130,7 @@ export function SettingDialog({
     trimmed.length <= REASON_MAX &&
     warnings.every((code) => accepted.includes(code));
   const bounds = boundsText(t, locale, setting);
+  const hint = typedHint(t, locale, setting);
 
   const field = (
     label: Parameters<typeof t>[0],
@@ -164,7 +166,7 @@ export function SettingDialog({
             'admin.dialogs.confirm.changeSetting.limitLabel',
             draft.first,
             (first) => setDraft({ ...draft, first }),
-            bounds,
+            hint,
           )}
           {field('admin.dialogs.confirm.changeSetting.windowLabel', draft.second, (second) =>
             setDraft({ ...draft, second }),
@@ -176,8 +178,8 @@ export function SettingDialog({
           draft.first,
           (first) => setDraft({ ...draft, first }),
           setting.bounds.shape === 'list'
-            ? `${t('admin.dialogs.confirm.changeSetting.listHint')} · ${bounds}`
-            : bounds,
+            ? `${t('admin.dialogs.confirm.changeSetting.listHint')} · ${hint}`
+            : hint,
           noLimit,
         )
       )}

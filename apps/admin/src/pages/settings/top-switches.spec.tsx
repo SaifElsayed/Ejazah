@@ -155,6 +155,64 @@ async function toLastStep(key: string, act: 'on' | 'off', t: Translate = ar) {
   return dialog;
 }
 
+describe('the search above the settings (002:T291)', () => {
+  const search = (typed: string, t: Translate = ar) =>
+    fireEvent.change(screen.getByRole('searchbox', { name: t('admin.common.action.search') }), {
+      target: { value: typed },
+    });
+  /** The settings drawn in the tables, by name. */
+  const inTables = (t: Translate = ar) => {
+    const names = ITEMS.map(({ key }) => labelOf(t, key));
+    return screen
+      .queryAllByRole('row')
+      .map((row) => row.querySelector('td')?.textContent ?? '')
+      .filter((name) => names.includes(name));
+  };
+  /** The switches and the free offers drawn above them. */
+  const above = async () =>
+    (await topGroup())
+      .getAllByText((_text, element) => element?.tagName === 'STRONG')
+      .map((element) => element.textContent);
+
+  it('leaves the settings whose name holds the words, and nothing else', async () => {
+    await inBothLocales(
+      () => open(),
+      async (t, locale) => {
+        await topGroup(t);
+        search(locale === 'ar' ? 'مده التقييم' : 'length session', t);
+        expect(inTables(t)).toEqual(
+          ['assessment_duration_minutes', 'recitation_assessment_duration_minutes'].map((key) =>
+            labelOf(t, key),
+          ),
+        );
+        expect(screen.queryByRole('region', { name: t('admin.settings.top.title') })).toBeNull();
+        expect(screen.queryByRole('separator')).toBeNull();
+      },
+    );
+  });
+
+  it('finds a switch or a free offer in its own place, and all of it again once cleared', async () => {
+    open();
+    const everything = await above();
+    search('العرض المجاني');
+    expect(await above()).toEqual(everything.slice(-2));
+    expect(inTables()).toEqual([]);
+    search('حجز باقة جديدة');
+    expect(await above()).toEqual([BOOK_AGAIN, IJAZAH_BOOK_AGAIN].map((key) => labelOf(ar, key)));
+    search('');
+    expect(await above()).toEqual(everything);
+    expect(screen.getByRole('separator')).toBeTruthy();
+  });
+
+  it('says when no name holds the words', async () => {
+    open();
+    await topGroup();
+    search('كلمة لا وجود لها');
+    expect(screen.getByText(ar('admin.settings.search.emptyTitle'))).toBeTruthy();
+    expect(inTables()).toEqual([]);
+  });
+});
+
 describe('the top switches above the divider (006:T033, FR-763)', () => {
   it('draws the read’s top keys first, in its order, above the divider, and never in the tables below', async () => {
     await inBothLocales(

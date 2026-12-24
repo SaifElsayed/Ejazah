@@ -250,18 +250,23 @@ describe('the settings page (FR-624)', () => {
             'rateLimits',
           ].map((group) => t(groupOf(group))),
         );
-        const listed = (minutes: readonly number[]) =>
-          new Intl.ListFormat(formattingTag(locale), { type: 'unit', style: 'short' }).format(
-            minutes.map((value) => t('admin.settings.units.minutes', { value })),
-          );
-        const rateLimit = t('admin.settings.value.rateLimit', { limit: 150, window: 60 });
+        // 002:T291: 1,440 minutes are a day, 60 seconds a minute.
+        const dayAndQuarter = new Intl.ListFormat(formattingTag(locale), {
+          type: 'unit',
+          style: 'short',
+        }).format([
+          t('admin.settings.units.days', { value: 1 }),
+          t('admin.settings.units.minutes', { value: 15 }),
+        ]);
+        const minute = t('admin.settings.units.minutes', { value: 1 });
+        const rateLimit = t('admin.settings.value.rateLimit', { limit: 150, window: minute });
         // [setting, value, default (B49's Q-A1 (a): drawn as a value is), bounds]
         const expected = [
           [
             holdTtl,
             t('admin.settings.units.minutes', { value: 10 }),
             t('admin.settings.units.minutes', { value: 10 }),
-            t('admin.settings.bounds.atLeast', { min: 1 }),
+            t('admin.settings.bounds.atLeast', { min: minute }),
           ],
           [
             attendance,
@@ -271,10 +276,10 @@ describe('the settings page (FR-624)', () => {
           ],
           [
             reminders,
-            listed([1440, 15]),
-            listed([1440, 15]),
+            dayAndQuarter,
+            dayAndQuarter,
             t('admin.settings.bounds.each', {
-              bound: t('admin.settings.bounds.atLeast', { min: 1 }),
+              bound: t('admin.settings.bounds.atLeast', { min: minute }),
             }),
           ],
           [terms, '2026-10', '2026-10', t('admin.settings.bounds.none')],
@@ -288,7 +293,7 @@ describe('the settings page (FR-624)', () => {
             lockout,
             t('admin.settings.units.minutes', { value: 15 }),
             t('admin.settings.units.minutes', { value: 15 }),
-            t('admin.settings.bounds.atLeast', { min: 1 }),
+            t('admin.settings.bounds.atLeast', { min: minute }),
           ],
           [
             signedInDefault,
@@ -465,7 +470,9 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
       'out_of_bounds',
       refusal('VALIDATION_FAILED', [{ path: 'value', code: 'out_of_bounds' }]),
       ar('admin.settings.refused.outOfBounds', {
-        bounds: ar('admin.settings.bounds.atLeast', { min: 1 }),
+        bounds: ar('admin.settings.bounds.atLeast', {
+          min: ar('admin.settings.units.minutes', { value: 1 }),
+        }),
       }),
     ],
     [
@@ -594,7 +601,7 @@ describe('settings that contradict each other (002:T220)', () => {
       ar('admin.settings.warning.pair', {
         why: ar('admin.settings.pairs.warn_code_wait'),
         other: ar(labelOf(codeWait.key)),
-        value: ar('admin.settings.units.seconds', { value: 120 }),
+        value: ar('admin.settings.units.minutes', { value: 2 }),
       }),
     ],
     [
