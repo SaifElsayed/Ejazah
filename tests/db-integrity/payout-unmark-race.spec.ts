@@ -11,7 +11,12 @@
 //     entry is lost or invented.
 //
 // From an unmarked release, the unmark finds nothing marked (CONFLICT) and the mark then marks it.
-// From a marked one, the unmark clears it and the mark, which waited on its row lock, marks it again.
+// From a marked one, the unmark clears it, and the mark's answer is what its statement saw (003:T157,
+// 2026-12-24): the unmark committed, it marks the release again; not yet committed, the release still
+// reads as marked, so its `WHERE marked_at IS NULL` matches no row, waits for no lock, and the mark is
+// refused CONFLICT, the release left due for the administrator to mark. Which of the two comes is the
+// commit's speed against a read, so the test takes both; a third outcome, or an entry that does not
+// match, fails it.
 //
 // Observed red first: the case from an unmarked release against the unmark's update without
 // `marked_at IS NOT NULL` (mutant M-B1-30), where the unmark «succeeds» on a release nobody marked.
@@ -219,16 +224,14 @@ describe('a mark and an unmark of one release at once (003:T105, DEC-89, rule 63
     expectConsistent(outcome, false);
   });
 
-  it('from a marked release: the unmark clears it, then the mark that waited marks it again', async () => {
+  it('from a marked release: the unmark clears it; the mark marks it again, or found it marked still', async () => {
     const [first, unmarker, marker] = [await admin(), await admin(), await admin()];
     const one = await release(first);
     const outcome = await race(one.id, unmarker, marker);
 
-    expect({ unmark: outcome.unmark, mark: outcome.mark }).toEqual({
-      unmark: 'done',
-      mark: 'done',
-    });
-    expect(outcome.row.markedByAdminId).toBe(marker);
+    expect(outcome.unmark).toBe('done');
+    expect(['done', 'CONFLICT']).toContain(outcome.mark);
+    expect(outcome.row.markedByAdminId).toBe(outcome.mark === 'done' ? marker : null);
     expect(
       outcome.written.find(({ action }) => action === 'payout_release.unmarked'),
     ).toMatchObject({

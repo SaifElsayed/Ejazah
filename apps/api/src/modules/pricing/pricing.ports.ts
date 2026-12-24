@@ -5,6 +5,9 @@ import type { Currency, RateE8 } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 
+/** Egypt, whose instalment factor and assessment fees are its own (DEC-151, DEC-204). */
+export const EGYPT = 'EG';
+
 /** The country a request claims (D3): the Play country, or one chosen by hand in a test build. */
 export interface CountryClaim {
   readonly code: string;

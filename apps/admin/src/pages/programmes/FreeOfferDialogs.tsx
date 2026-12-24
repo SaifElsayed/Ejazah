@@ -88,7 +88,7 @@ export function Line({
   );
 }
 
-/** The track's numbers in force now, each 0 as «no limit», and its fee. */
+/** The track's numbers in force now, each 0 as «no limit», and its two fees. */
 function NumbersNow({ track }: { readonly track: FreeOfferTrack }) {
   const t = useT();
   const locale = useLocale();
@@ -111,10 +111,12 @@ function NumbersNow({ track }: { readonly track: FreeOfferTrack }) {
       }),
     );
   }
-  if (numbers.price_usd_cents !== undefined) {
+  const { egypt_usd_cents, abroad_usd_cents } = numbers;
+  if (egypt_usd_cents !== undefined && abroad_usd_cents !== undefined) {
     lines.push(
       t('admin.freeOffers.dialog.numbers.fee', {
-        value: formatDollars(numbers.price_usd_cents, locale),
+        egypt: formatDollars(egypt_usd_cents, locale),
+        abroad: formatDollars(abroad_usd_cents, locale),
       }),
     );
   }
@@ -125,7 +127,9 @@ function NumbersNow({ track }: { readonly track: FreeOfferTrack }) {
       {lines.map((line) => (
         <Line key={line} text={line} />
       ))}
-      {numbers.price_usd_cents !== undefined && Number(numbers.price_usd_cents) === 0 ? (
+      {[egypt_usd_cents, abroad_usd_cents].some(
+        (price_usd_cents) => price_usd_cents !== undefined && Number(price_usd_cents) === 0,
+      ) ? (
         <Banner icon={{ name: 'triangle-alert' }} tone="warning">
           {t('admin.freeOffers.dialog.feeUnset')}
         </Banner>

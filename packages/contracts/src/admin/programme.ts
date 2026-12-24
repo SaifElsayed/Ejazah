@@ -82,6 +82,12 @@ export const programmeRequestItem = z.object({
    */
   assessmentDisputed: z.literal(true).optional(),
   /**
+   * 006:T079 (PR #188's fourth review, Minor 1): on a `no_offer` item only, true while the assessment
+   * waits in the review queue, before which the teacher can send no offer; absent otherwise. Additive
+   * (R-API-9).
+   */
+  assessmentUnderReview: z.literal(true).optional(),
+  /**
    * 006:T079 (SRS DEC-183): on a `no_offer` item, the student's report of the late offer; absent on
    * one the sweep opened by itself. Additive (R-API-9), as the next two.
    */

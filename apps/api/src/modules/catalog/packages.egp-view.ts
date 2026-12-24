@@ -15,7 +15,7 @@ import { discounted, listPrice, piasters, type Piasters, type UsdCents } from '@
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
-import type { CountryDiscountsPort, RatesInForcePort } from '../pricing/index.js';
+import { type CountryDiscountsPort, EGYPT, type RatesInForcePort } from '../pricing/index.js';
 import {
   packageOf,
   type PackageRow,
@@ -30,8 +30,6 @@ export interface EgpViewSources {
   readonly rates: RatesInForcePort;
   readonly discounts: Pick<CountryDiscountsPort, 'discountOf'>;
 }
-
-const EGYPT = 'EG';
 
 let bound: EgpViewSources | undefined;
 
@@ -66,7 +64,7 @@ function egpPricesOf(
   };
 }
 
-/** A track's assessment fee in EGP, as `programmeAvailabilityOf` answers it. */
+/** A track's assessment fee in Egypt, in EGP, as `programmeAvailabilityOf` answers it. */
 export async function egpFeeOf(assessment_usd_cents: UsdCents): Promise<Piasters> {
   if (bound === undefined) return refused('rate_missing');
   return (await egpPriceIn(bound.database))(assessment_usd_cents);

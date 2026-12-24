@@ -106,8 +106,9 @@ async function close(caseId: string, status: 'resolved' | 'dismissed'): Promise<
 
 describe('openCompensationCase opens one system case per reason (T035, FR-DISPUTE-5)', () => {
   // 006:T029 (rule d): the twentieth, the assessment's refund request. 004:T090 (R3, B2 (a)): the
-  // twenty-first, a teacher's absence with no free make-up time at all.
-  it('has exactly the twenty-one reasons of the closed list: Phase 2’s three, R-312’s nine, the manual case’s two, T071’s pause, T082’s direct end, 005:T014’s gender correction, 003:T112’s end on a complaint against the student, 003:T125’s deletion by an administrator, 006:T029’s refund request and 004:T090’s absence with no free make-up time', () => {
+  // twenty-first, a teacher's absence with no free make-up time at all. 006:T084 (SRS DEC-203): the
+  // twenty-second, a ruling after the case of the end was closed.
+  it('has exactly the twenty-two reasons of the closed list: Phase 2’s three, R-312’s nine, the manual case’s two, T071’s pause, T082’s direct end, 005:T014’s gender correction, 003:T112’s end on a complaint against the student, 003:T125’s deletion by an administrator, 006:T029’s refund request, 004:T090’s absence with no free make-up time and 006:T084’s ruling after a closed end', () => {
     expect([...COMPENSATION_REASONS]).toEqual([
       'slot_unavailable',
       'party_restricted',
@@ -130,6 +131,7 @@ describe('openCompensationCase opens one system case per reason (T035, FR-DISPUT
       'account_deleted',
       'assessment_refund_request',
       'no_free_makeup_time',
+      'ruling_after_close',
     ]);
     expect(COMPENSATION_REASONS).not.toContain('teacher_no_show_threshold');
   });
@@ -396,12 +398,12 @@ describe('the covering rule reads Phase 2’s three reasons only (T004 of specs/
   );
 
   // 006:T029 (rule d): its refund request is one more reason left out (16 → 17); 004:T090 (R3, B2
-  // (a)): its absence with no free make-up time one more (17 → 18).
-  it('every reason Phase 3, 005:T014, 003:T112, 003:T125, 006:T029 and 004:T090 add is left out, each one open on its own enrollment', async () => {
+  // (a)): its absence with no free make-up time one more (17 → 18); 006:T084's ruling after a closed end (18 → 19).
+  it('every reason Phase 3, 005:T014, 003:T112, 003:T125, 006:T029, 004:T090 and 006:T084 add is left out, each one open on its own enrollment', async () => {
     const added = COMPENSATION_REASONS.filter(
       (reason) => !(COVERING_REASONS as readonly string[]).includes(reason),
     );
-    expect(added).toHaveLength(18);
+    expect(added).toHaveLength(19);
     const enrollments: string[] = [];
     for (const reason of added) {
       const { enrollmentId } = await makeEnrollment(db);

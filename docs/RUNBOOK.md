@@ -553,6 +553,28 @@ come first. A mismatch refuses to start, naming the
 key, never its value. The closed test's data is not carried to launch: the
 database starts clean.
 
+**Open the public site** (002:T290; the gateway approves an account only with a published site) — on
+`https://<domain>`: one page, with links to the legal ones. Until it is opened the bare domain opens the
+privacy policy. It carries no price (the owner, 2026-12-24), and the gateway's message of 2026-12-16 asks
+for clear prices in pounds: ask it whether those inside the app are enough. On the server:
+
+1. Only if the gateway asks to see a phone on the site itself: `ijazah-set-env PUBLIC_SITE_PHONE`, digits
+   and spaces with a `+` first at most. Unset, the page gives the mail and the place (the owner, 2026-12-24).
+2. Only if the gateway asks for the whole address: `ijazah-set-env PUBLIC_SITE_ADDRESS`. Unset, the page
+   says «الجيزة، مصر».
+3. Only once the app is in production on Google Play: `ijazah-set-env PUBLIC_SITE_STORE_URL`,
+   `https://play.google.com/store/apps/details?id=com.ijazah.app`, which shows its buttons.
+4. `ijazah-set-env PUBLIC_SITE`, the word `on`; `systemctl restart ijazah-api`; then
+   `curl -sI https://<domain>/` answers 200.
+
+To close it: the same with `off`.
+
+**The support phone** (002:T290) — `ijazah-set-env SUPPORT_PHONE`, in the same form, then `systemctl restart
+ijazah-api`. It shows in the privacy policy, §1, where the app opens it (`?from=app`), and neither on the site
+nor on the policy the site and Google Play link. A build made before 002:T290 does not ask for it. To change it:
+the same again. To take it away: `sed -i '/^SUPPORT_PHONE=/d' /etc/ijazah/api.env` and the restart. Neither
+needs a new version of the app.
+
 Before `live`, in this order:
 
 1. **The store reviewer's booking is ended, and the panel's payments page is
@@ -620,9 +642,12 @@ T066; ADR 0031) — in this order, on each database:
    force, and the Lebanese, Syrian and Yemeni ones are near the market's. A
    reference rate far from it is set by hand there, with a reason. A currency
    with no rate cannot be paid in, and with none for the pound none can.
-5. **The fees.** In the settings, `assessment_price_usd_cents` and
-   `recitation_assessment_price_usd_cents`, in US cents. At 0 a track is not
-   offered. Teachers then type their packages' prices in dollars and make them
+5. **The fees.** In the settings, two a track, in US cents: Egypt's
+   (`assessment_price_egypt_usd_cents`,
+   `recitation_assessment_price_egypt_usd_cents`) and every other country's
+   (`assessment_price_usd_cents`, `recitation_assessment_price_usd_cents`).
+   Egypt's discount (6) is taken off its fee too. While either of a track's
+   two is 0 the track is not offered. Teachers then type their packages' prices in dollars and make them
    active again.
 6. **Egypt's discount.** Check that it reads 50%, borne by the teacher and the
    platform, with no end, and enabled.
@@ -915,8 +940,8 @@ needs no change to it. The steps of 12/1, on the host:
    host, no path), `SENTRY_ORIGIN` (`https://` and the host of
    `VITE_SENTRY_DSN`, so the panel's crash reports leave the browser; unset,
    they are refused and nothing else changes), `API_SITE` (the API's host,
-   e.g. `api.<domain>`), `WEB_SITE` (the public site, the domain itself: the
-   Terms, the privacy policy and the deletion page answer there too, and
+   e.g. `api.<domain>`), `WEB_SITE` (the public site, the domain itself: its own
+   page, the Terms, the privacy policy and the deletion page answer there, and
    nothing else of the API's; its DNS record comes first, or Caddy cannot get
    its certificate; unset, that site alone answers nobody: leave the line out, never
    set it empty, since Caddy then refuses the whole file) and `API_UPSTREAM` (the API's own address, as Caddy
@@ -1163,6 +1188,19 @@ yesterday's files looking like today's; migrate; seed; start; then `/ready` answ
 `settings_missing`. A command whose output is cut with `tail` hides its failure
 unless the shell runs with `set -o pipefail`.
 
+Two things a deploy does not do by itself:
+
+- **`deploy/Caddyfile`.** Where the release changed it (`git diff --stat <the commit
+  written down> HEAD -- deploy/Caddyfile`), put the new file in its place on the
+  server, after the API's start: any value it names for the first time is set
+  before it, then step 3 of «The panel's host», `caddy validate` and the reload.
+  The old file goes on serving the old pages, and no log says so.
+- **The assessments' fees.** The release that gives Egypt a fee of its own
+  (006:T085) inserts it at 0 for both tracks, and a track with either of its two
+  fees at 0 is not offered in any country. The log has no line for it, since the
+  rows exist: type Egypt's two in the settings at once («Switch on prices in the
+  student's currency», 5).
+
 **If an update stops half way** (deep review 3, L8-1) — the database never goes back:
 
 1. Run the step that stopped once more. The likely causes, memory and the network,
@@ -1291,15 +1329,17 @@ user the API runs as; root must not run files that user can change, or a hole in
 becomes the whole server. So `<checkout>` above is a second one (about 0.7 GB):
 
 ```bash
-git clone --depth 1 https://github.com/SaifElsayed/Ejazah.git /opt/ijazah-backup
+# --branch: until the first release reaches `main`, `main` has no backup script
+git clone --depth 1 --branch develop https://github.com/SaifElsayed/Ejazah.git /opt/ijazah-backup
 cd /opt/ijazah-backup && HUSKY=0 pnpm install --frozen-lockfile --ignore-scripts --filter ijazah --filter '@ijazah/api...'
 chmod -R go-w /opt/ijazah-backup
 ```
 
 An update of the platform does not touch it. Bring it forward by hand (`git fetch
---depth 1 origin main && git checkout --detach origin/main`, then the same install)
-only when `scripts/ops/backup.ts` or the version of PostgreSQL changes, and take one
-backup by hand after it. The restore runs from it too.
+--depth 1 origin develop && git checkout --detach FETCH_HEAD`, with `main` for
+`develop` once the first release is there, then the same install) only when
+`scripts/ops/backup.ts` or the version of PostgreSQL changes, and take one backup by
+hand after it. The restore runs from it too.
 
 Then `systemctl daemon-reload && systemctl enable --now ijazah-backup.timer`;
 `systemctl list-timers ijazah-backup.timer` shows the next run and `journalctl

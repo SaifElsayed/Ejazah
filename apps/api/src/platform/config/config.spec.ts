@@ -587,6 +587,38 @@ describe('the Phase 1 keys (T001)', () => {
     expect(loadConfig(validEnv).SUPPORT_EMAIL).toBe('support@ijazah.invalid');
   });
 
+  it('keeps the public site closed until it is opened, and takes a phone, a place and Google Play’s link alone (002:T290)', () => {
+    const { PUBLIC_SITE, PUBLIC_SITE_PHONE, PUBLIC_SITE_STORE_URL } = loadConfig({
+      ...validEnv,
+      PUBLIC_SITE_PHONE: '',
+      PUBLIC_SITE_STORE_URL: '',
+    });
+    expect([PUBLIC_SITE, PUBLIC_SITE_PHONE, PUBLIC_SITE_STORE_URL]).toEqual([
+      'off',
+      undefined,
+      undefined,
+    ]);
+    const open = {
+      PUBLIC_SITE: 'on',
+      PUBLIC_SITE_PHONE: '+20 100 000 0000',
+      PUBLIC_SITE_ADDRESS: 'الجيزة، مصر',
+      PUBLIC_SITE_STORE_URL: 'https://play.google.com/store/apps/details?id=com.ijazah.app',
+    };
+    expect(loadConfig({ ...validEnv, ...open })).toMatchObject(open);
+    // The two phones are apart: the policy's in the app, and the page's, which the owner leaves unset.
+    const inTheApp = loadConfig({ ...validEnv, SUPPORT_PHONE: '+20 100 000 0000' });
+    expect(inTheApp.SUPPORT_PHONE).toBe('+20 100 000 0000');
+    expect(inTheApp.PUBLIC_SITE_PHONE).toBeUndefined();
+    for (const [key, value] of [
+      ['PUBLIC_SITE_PHONE', 'call us'],
+      ['SUPPORT_PHONE', 'call us'],
+      ['PUBLIC_SITE_STORE_URL', 'https://example.com/app'],
+      ['PUBLIC_SITE_STORE_URL', 'http://play.google.com/store'],
+    ] as const) {
+      expect(failure({ ...validEnv, [key]: value }).offendingKeys).toEqual([key]);
+    }
+  });
+
   it('refuses a SUPPORT_EMAIL or EMAIL_FROM under a reserved domain outside development and test, naming the key and never the value (T023, PR #75 follow-up 3)', () => {
     const production = { ...validEnv, NODE_ENV: 'production' };
     const error = failure(production);

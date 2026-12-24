@@ -1096,7 +1096,12 @@ describe('programmes.get (006:T018, FR-727)', () => {
       feeOnClose: async () => 'asked_back',
     });
     const waiting = await adminReads(underReview).get(tx, ENROLLMENT);
-    for (const key of ['assessmentHeld', 'assessmentDisputed', 'feeCaseOpen']) {
+    for (const key of [
+      'assessmentHeld',
+      'assessmentDisputed',
+      'assessmentUnderReview',
+      'feeCaseOpen',
+    ]) {
       expect(waiting).not.toHaveProperty(key);
     }
     const released = adminPaymentsOf({ assessmentReleased: async () => true });
@@ -1106,6 +1111,25 @@ describe('programmes.get (006:T018, FR-727)', () => {
     expect(await adminReads(asked, released).get(tx, ENROLLMENT)).not.toHaveProperty('feeCaseOpen');
     const { store: open } = adminStoreOf();
     expect(await adminReads(open).get(tx, ENROLLMENT)).not.toHaveProperty('assessmentHeld');
+  });
+
+  // PR #188's fourth review, Minor 1: the panel read the silence of both as a late offer.
+  it('says of a no_offer item whose assessment waits in the review queue that it does, in the queue and on the page', async () => {
+    const { store } = adminStoreOf({
+      viewOf: async () => ({ ...VIEW, state: 'awaiting_offer', offer: null }),
+      requestsOf: async () => [item(1), item(2, { kind: 'stop' })],
+      assessmentOutcome: async () => ({ kind: 'ended', endsAt: ASSESSMENT_END }),
+      assessmentWaitsFor: async () => 'review',
+    });
+    const [missing, stop] = (await adminReads(store).get(tx, ENROLLMENT)).requests;
+    expect(missing).toMatchObject({ kind: 'no_offer', assessmentUnderReview: true });
+    expect(stop).not.toHaveProperty('assessmentUnderReview');
+    const queued = await adminReads(store).queue(tx, { filter: 'no_offer' });
+    expect(queued.items[0]?.request).toMatchObject({ assessmentUnderReview: true });
+    for (const key of ['assessmentHeld', 'assessmentDisputed']) {
+      expect(missing).not.toHaveProperty(key);
+      expect(queued.items[0]?.request).not.toHaveProperty(key);
+    }
   });
 
   // 006:T079 (SRS DEC-183): what the administrator decides an open item on.

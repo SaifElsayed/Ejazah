@@ -356,8 +356,12 @@ describe('a programme package’s assessment (006:T005; FR-701, R-504, U-8)', ()
       expiresAt: LATER,
       countryCode,
     });
-    const summaryAt = async (countryCode: string | null, country: PricingCountryAnswer) => {
-      const prices = checkoutPricesStandIn(FEES, country);
+    const summaryAt = async (
+      countryCode: string | null,
+      country: PricingCountryAnswer,
+      egypt = FEES,
+    ) => {
+      const prices = checkoutPricesStandIn(FEES, country, egypt);
       const current = await currentHoldOf(
         tx,
         student,
@@ -389,6 +393,23 @@ describe('a programme package’s assessment (006:T005; FR-701, R-504, U-8)', ()
       });
       expect(summary?.notPayable).toEqual({ cause: 'country_off', price_usd_cents: 500 });
       expect(summary).not.toHaveProperty('price');
+    });
+
+    // 006:T085 (SRS DEC-204): $3 in Egypt beside the others' $5.
+    it.each([
+      [
+        { payable: true, country: 'EG', currency: 'EGP' },
+        'price',
+        { currency: 'EGP', amount_minor: 15_000 },
+      ],
+      [
+        { payable: false, cause: 'country_off', country: 'EG', currency: 'EGP' },
+        'notPayable',
+        { cause: 'country_off', price_usd_cents: 300 },
+      ],
+    ] as const)('reads a hold in Egypt Egypt’s own fee: %j', async (country, field, expected) => {
+      const { summary } = await summaryAt('EG', country, { ijazah_track: 300, recitation: 300 });
+      expect(summary?.[field]).toEqual(expected);
     });
 
     it('stays in pounds for a hold with no country, and asks none', async () => {

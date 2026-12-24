@@ -13,15 +13,27 @@
 // assessment to the review, whose outcome is the first to say what the close could not: every outcome but
 // the student's absence asks the fee back. The absence it replaced is no longer on the session, so the
 // case's own history decides: one opened before, open or decided, is never opened twice.
+//
+// ANY LESSON OF AN ENDED ENROLLMENT (006:T084, SRS DEC-203; PR #188's first review, follow-up 2). The end
+// owes the student the lessons not taken. A ruling that says one counted as taken was not adds its price,
+// and once the case of the end is closed no one is asked for it: booking opens the case for it
+// (`EnrollmentSide.openEndCaseAfterRuling`), after the assessment's own step, whose case shows the same.
+// After a review too, as often as a lesson is owed: the fee is one sum, the lessons are many.
 import type { SessionStatus } from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { AssessmentSide } from './assessment-not-held.port.js';
+import type { EnrollmentSide } from './enrollment-side.port.js';
 
 /** Booking's half of the port; absent where nothing is bound (a spec). */
 export type FeeAfterRuling = Partial<
-  Pick<AssessmentSide, 'openFeeCaseAfterRuling' | 'feeCaseOpen'>
+  Pick<AssessmentSide, 'openFeeCaseAfterRuling' | 'feeCaseOpen'> &
+    Pick<EnrollmentSide, 'openEndCaseAfterRuling' | 'endCaseOpen'>
 >;
+
+/** Whether the lesson counts as taken by that outcome, so what the end owes leaves it out. */
+const isTaken = (outcome: SessionStatus | null): boolean =>
+  outcome === 'done' || outcome === 'student_no_show';
 
 /** An outcome moved by a ruling, its revision or a correction. */
 interface Moved {
@@ -34,17 +46,22 @@ interface Moved {
 
 /**
  * Asks the fee back where the outcome moved off `student_no_show`, or where the ruling dismissed the case
- * that was to decide it; called once the outcome is written and settled.
+ * that was to decide it, and a lesson's price where the outcome moved off one that takes the lesson; called
+ * once the outcome is written and settled.
  */
 export async function settleFeeAfterRuling(
   tx: Transaction,
   enrollments: FeeAfterRuling,
   { enrollmentId, was, outcome, closedCaseId = null }: Moved,
 ): Promise<void> {
-  if (outcome === 'student_no_show') return;
-  if (was === 'student_no_show') await enrollments.openFeeCaseAfterRuling?.(tx, enrollmentId);
-  else if (closedCaseId !== null) {
-    await enrollments.openFeeCaseAfterRuling?.(tx, enrollmentId, { onlyNoOffer: true });
+  if (outcome !== 'student_no_show') {
+    if (was === 'student_no_show') await enrollments.openFeeCaseAfterRuling?.(tx, enrollmentId);
+    else if (closedCaseId !== null) {
+      await enrollments.openFeeCaseAfterRuling?.(tx, enrollmentId, { onlyNoOffer: true });
+    }
+  }
+  if (isTaken(was) && !isTaken(outcome)) {
+    await enrollments.openEndCaseAfterRuling?.(tx, enrollmentId);
   }
 }
 
@@ -61,6 +78,16 @@ export async function feeCaseLeftOpen(
   return (await enrollments.feeCaseOpen?.(tx, enrollmentId)) ?? false;
 }
 
+/** Whether an outcome moved back to one that takes the lesson leaves the case for its price open. */
+export async function endCaseLeftOpen(
+  tx: Transaction,
+  enrollments: FeeAfterRuling,
+  { enrollmentId, was, outcome }: Moved,
+): Promise<boolean> {
+  if (isTaken(was) || !isTaken(outcome)) return false;
+  return (await enrollments.endCaseOpen?.(tx, enrollmentId)) ?? false;
+}
+
 /** Asks the fee back once the review of a session under it is settled (this file's head). */
 export async function settleFeeAfterReview(
   tx: Transaction,
@@ -69,4 +96,7 @@ export async function settleFeeAfterReview(
 ): Promise<void> {
   if (outcome === 'student_no_show') return;
   await enrollments.openFeeCaseAfterRuling?.(tx, enrollmentId, { onlyFirst: true });
+  if (!isTaken(outcome)) {
+    await enrollments.openEndCaseAfterRuling?.(tx, enrollmentId);
+  }
 }

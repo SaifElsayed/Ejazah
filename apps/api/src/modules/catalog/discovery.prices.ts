@@ -34,7 +34,7 @@ import {
   type PricingCountryPort,
   type RatesInForcePort,
 } from '../pricing/index.js';
-import { assessmentFeeOf } from './packages.service.js';
+import { assessmentFeeNow, assessmentFeesOf } from './packages.service.js';
 
 /** The student who reads: their account, for an administrator's country, and the request's claim. */
 export interface PricedReader {
@@ -52,14 +52,14 @@ export interface StudentPricingPorts {
 
 export const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
 
-/** What one assessment of `track` costs at `terms` now, by its own track's fee. */
+/** What one assessment of `track` costs at `terms` now, by its own track's fee in that country. */
 export async function assessmentPriceNow(
   settings: SettingsReader,
   terms: PriceTerms,
   track: PackageTrack,
 ): Promise<PriceNow> {
   const [unit_usd_cents, ratePercent] = await Promise.all([
-    assessmentFeeOf(settings, track),
+    assessmentFeeNow(settings, track, terms.country),
     settings.read(ASSESSMENT_TEACHER_SHARE_SETTING, assessmentTeacherSharePercent),
   ]);
   return priceOf(terms, { unit_usd_cents, count: 1, ratePercent });
@@ -137,7 +137,8 @@ export async function studentPricesOf(
   return {
     pricing: { payable: false, cause: country.cause },
     sessionPrice: inDollars,
-    assessmentPrice: async (track) => inDollars(await assessmentFeeOf(settings, track)),
+    assessmentPrice: async (track) =>
+      inDollars(await assessmentFeeNow(settings, track, country.country)),
   };
 }
 
@@ -174,14 +175,14 @@ export function rangeOf(prices: readonly [UsdCents, ...UsdCents[]]): {
   );
 }
 
-/** The tracks whose own assessment fee is set now; another shows no programme package. */
+/** The tracks whose own assessment fees are set now; another shows no programme package. */
 export async function openTracksOf(settings: SettingsReader): Promise<ReadonlySet<PackageTrack>> {
-  const [ijazah_usd_cents, recitation_usd_cents] = await Promise.all([
-    assessmentFeeOf(settings, 'ijazah_track'),
-    assessmentFeeOf(settings, 'recitation'),
+  const [ijazah, recitation] = await Promise.all([
+    assessmentFeesOf(settings, 'ijazah_track'),
+    assessmentFeesOf(settings, 'recitation'),
   ]);
   return new Set<PackageTrack>([
-    ...(ijazah_usd_cents > 0 ? (['ijazah_track'] as const) : []),
-    ...(recitation_usd_cents > 0 ? (['recitation'] as const) : []),
+    ...(ijazah === null ? [] : (['ijazah_track'] as const)),
+    ...(recitation === null ? [] : (['recitation'] as const)),
   ]);
 }

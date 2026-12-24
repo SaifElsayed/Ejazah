@@ -49,6 +49,8 @@ const [
   { TERMS_PATH, termsRoute },
   // R3 T185: the privacy policy's page, beside the Terms.
   { PRIVACY_PATH, privacyRoute },
+  // 002:T290: the public site's page.
+  { SITE_PATH, siteRoute },
   { createApplication },
   { addOrRetry, connectionFor, openQueue },
   { DELIVER_ADMIN_INVITE },
@@ -101,6 +103,7 @@ const [
   import('./platform/ports/ports.module.js'),
   import('./platform/web/terms/terms.controller.js'),
   import('./platform/web/privacy/privacy.controller.js'),
+  import('./platform/web/site/site.js'),
   import('./app.module.js'),
   import('./jobs/queue.js'),
   import('./jobs/deliver-admin-invite.js'),
@@ -346,6 +349,8 @@ const enrollmentSide = booking.createEnrollmentSide({
   feeStands: payments.assessmentFeeStandsOf,
   // 006:T082 (SRS DEC-199): and opens one where the teacher's dropout left the fee owed, its case closed.
   feeLeftByDropout: payments.feeLeftByDropoutOf,
+  // 006:T084 (SRS DEC-203): and one for the lesson a ruling says was not taken, the end's case closed.
+  refundLeftByEnd: payments.refundLeftByEndOf,
 });
 // T003 of specs/005-certification: the teacher's signature, one service for `POST /uploads/signature`
 // and `teacher.signature.get` (R-411).
@@ -943,7 +948,15 @@ const application = await createApplication({
   // web deletion pages (T083).
   webRoutes: {
     [TERMS_PATH]: termsRoute({ settings }),
-    [PRIVACY_PATH]: privacyRoute(),
+    [PRIVACY_PATH]: privacyRoute({ phone: config.SUPPORT_PHONE }),
+    // 002:T290: the public site's page, closed until `PUBLIC_SITE` opens it.
+    [SITE_PATH]: siteRoute({
+      open: config.PUBLIC_SITE === 'on',
+      supportEmail: config.SUPPORT_EMAIL,
+      phone: config.PUBLIC_SITE_PHONE,
+      address: config.PUBLIC_SITE_ADDRESS,
+      storeUrl: config.PUBLIC_SITE_STORE_URL,
+    }),
     ...identity.deleteAccountRoutes({
       deletion: services.identity.deletion,
       supportEmail: config.SUPPORT_EMAIL,

@@ -38,17 +38,17 @@ import {
   takeDiscountUse,
 } from './discounts.service.js';
 import { createPriceTerms, priceOf, type PriceTerms } from './price-terms.js';
-import type {
-  CountryClaim,
-  CountryDiscountsPort,
-  CountryRefusal,
-  PricingCountryPort,
-  RatesInForcePort,
+import {
+  type CountryClaim,
+  type CountryDiscountsPort,
+  type CountryRefusal,
+  EGYPT,
+  type PricingCountryPort,
+  type RatesInForcePort,
 } from './pricing.ports.js';
 import { insertQuote, quoteOf, rateAt, rewriteQuote } from './quotes.repository.js';
 import { type PricedAmounts, type Quote, totalWithin } from './quotes.rules.js';
 
-const EGYPT = 'EG';
 const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
 const INSTALMENT_BASE_SETTING = 'instalment_base_piasters';
 const INSTALMENT_FACTOR_SETTINGS = {

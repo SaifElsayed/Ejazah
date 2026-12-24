@@ -210,6 +210,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 006:T034 (B-FA lane k; FR-764): «creating new ijazah-track packages», on.
   ['programme_enabled', 1],
   // 006:T054 (SRS §3.14, DEC-148): the assessment's fee in US cents, in place of the piasters key.
+  // 006:T085 (DEC-204): Egypt's own, then every other country's.
+  ['assessment_price_egypt_usd_cents', 0],
   ['assessment_price_usd_cents', 0],
   ['assessment_duration_minutes', 30],
   ['programme_offer_hours', 24],
@@ -235,6 +237,7 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // the days after a package's end that a late renewal switch still opens its renewal.
   // 006:T034 (B-FA lane k; FR-764): «creating new recitation packages», on.
   ['recitation_programme_enabled', 1],
+  ['recitation_assessment_price_egypt_usd_cents', 0],
   ['recitation_assessment_price_usd_cents', 0],
   ['recitation_assessment_duration_minutes', 30],
   ['assessment_teacher_share_percent', 70],

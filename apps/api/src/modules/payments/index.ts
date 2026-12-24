@@ -604,3 +604,5 @@ export {
   feeLeftByDropoutOf,
   readPayableReleaseQueue,
 } from './share-release.service.js';
+// 006:T084: what a ruling added to an end whose case was closed; bound by `main.ts` into booking's side.
+export { refundLeftByEndOf } from './case-amount.service.js';

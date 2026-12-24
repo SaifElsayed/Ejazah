@@ -636,6 +636,7 @@ describe('preview and get (T006)', () => {
         subjectName: 'القرآن الكريم',
         riwaya: 'حفص عن عاصم',
         tariq: null,
+        generations: [['رسول الله ﷺ'], ['جبريل', 'أبي بن كعب'], ['عمر بن فاروق']],
         completionDate: printedDate(new Date('2026-11-10T00:00:00.000Z'), 'ar'),
         issued: null,
       });
@@ -646,6 +647,7 @@ describe('preview and get (T006)', () => {
         afterName: printed.afterName,
       });
       expect(words.chainLine).toContain(t === 'male' ? 'المُجِيزِ ' : 'المُجِيزَةِ ');
+      expect(words.chainLine).toContain('وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ١.');
       expect(words.beforeName).toContain(s === 'male' ? 'قَرَأَ عَلَيَّ' : 'قَرَأَتْ عَلَيَّ');
     },
   );

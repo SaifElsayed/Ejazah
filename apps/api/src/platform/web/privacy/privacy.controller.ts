@@ -13,7 +13,7 @@
 //
 // 002:T267 (the owner, 2026-12-23; SRS DEC-143 as amended): the Arabic fragment is the text of that
 // day (`ejazah-tools\legal\privacy-ar.md`, copied to `__fixtures__/privacy-ar.md`, which the spec
-// reads): the short summary, then the ten sections as written; Arabic prevails. The English
+// reads): the ten sections as written (the short summary before them came off on 2026-12-24); Arabic prevails. The English
 // fragment is our translation of it, section by section (the owner's Q9 of 2026-12-13). The
 // fragments are read from the package root at mount, so the built `dist/` serves the same files; a
 // missing fragment stops the start.
@@ -33,10 +33,21 @@ const titles: Readonly<Record<Locale, string>> = {
   en: 'Privacy Policy',
 };
 
-/** The two fragments, read once at mount; each a server-built file, so marked safe. */
-function readFragments(): Readonly<Record<Locale, SafeHtml>> {
-  const read = (lang: Locale): SafeHtml =>
-    raw(readFileSync(new URL(`${lang}.html`, FRAGMENTS_DIRECTORY), 'utf8'));
+/** 002:T290: where a fragment takes the phone, in the section that says who we are. */
+const PHONE_MARK = '<!-- phone -->';
+
+const phoneLabels: Readonly<Record<Locale, string>> = { ar: 'الهاتف', en: 'Phone' };
+
+/** The two fragments with the phone or without it, read once at mount; server-built, so marked safe. */
+function readFragments(phone?: string): Readonly<Record<Locale, SafeHtml>> {
+  const read = (lang: Locale): SafeHtml => {
+    const text = readFileSync(new URL(`${lang}.html`, FRAGMENTS_DIRECTORY), 'utf8');
+    if (!text.includes(PHONE_MARK))
+      throw new Error(`privacy: no place for the phone in ${lang}.html`);
+    const line =
+      phone === undefined ? '' : html`<p>${phoneLabels[lang]}: <bdi class="ltr">${phone}</bdi></p>`;
+    return raw(text.replace(PHONE_MARK, () => line.toString()));
+  };
   return { ar: read('ar'), en: read('en') };
 }
 
@@ -46,11 +57,18 @@ function themeOf(query: URLSearchParams): PageTheme | undefined {
   return PAGE_THEMES.find((theme) => theme === asked);
 }
 
-export function privacyRoute(): WebRoute {
-  const fragments = readFragments();
+/**
+ * `phone`: the support phone (`SUPPORT_PHONE`), under the support address once it is set, on the page the
+ * app opens (`?from=app`, `legal-pages.ts`) and never on the site's or the store's: the owner, 2026-12-24,
+ * «عالموقع بس يبقى الايميل هو اللي للتواصل». The marker hides nothing: whoever writes it reads the phone.
+ */
+export function privacyRoute({ phone }: { readonly phone?: string | undefined } = {}): WebRoute {
+  const inTheApp = readFragments(phone);
+  const onTheSite = readFragments();
   return {
     handle: ({ lang, query }) => {
       const title = titles[lang];
+      const fragments = query.get('from') === 'app' ? inTheApp : onTheSite;
       return {
         page: renderPage({
           lang,

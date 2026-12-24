@@ -5,9 +5,11 @@
 // `ejazah-tools\redesign-build\r4\lane-e\certificate-text.md`.
 //
 // Every line is a plain string the template places as text (ADR 0004, Consequences). The student's
-// verbs and pronouns follow the student's declared gender, the grantor's label the teacher's. No count
-// of the chain's men is printed. An `en` row stored before T038 prints the template's English branch,
-// which takes no word from here.
+// verbs and pronouns follow the student's declared gender, the grantor's label the teacher's. The chain
+// line gives the number of the generations in between (005:T055), never of «men»: a woman may stand in
+// it. An `en` row stored before T038 prints the template's English branch, which takes no word from here.
+
+import { generationsBetween } from './chain-count.js';
 
 /** A date as the certificate prints it, in both calendars (FR-IJAZAH-2), and its day of the week. */
 export interface PrintedDate {
@@ -25,12 +27,15 @@ export interface WordsOf {
   readonly subjectName: string;
   readonly riwaya: string;
   readonly tariq: string | null;
+  /** Origin first, the teacher's last, as the certificate draws them. */
+  readonly generations: readonly (readonly string[])[];
   readonly completionDate: PrintedDate;
   readonly issued: { readonly date: PrintedDate; readonly certificateNumber: string } | null;
 }
 
 export interface CertificateWords {
   readonly platform: readonly string[];
+  /** What the logo in the header reads, for a reader that cannot see it. */
   readonly emblem: string;
   readonly basmala: string;
   readonly title: string;
@@ -89,6 +94,13 @@ const GRANTOR = {
   female: { label: 'المُجِيزَةُ', of: 'المُجِيزَةِ' },
 } as const;
 
+/** Nothing where the chain's count is not known. */
+function countOf(chain: WordsOf['generations']): string {
+  const between = generationsBetween(chain);
+  if (between === null) return '';
+  return `، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ${new Intl.NumberFormat('ar-EG-u-nu-arab').format(between)}`;
+}
+
 /** The number as stored, read in groups of four. */
 const grouped = (number: string): string =>
   number.replaceAll('-', '').replace(/.{4}(?=.)/gu, '$&-');
@@ -103,7 +115,7 @@ export function certificateWords(of: WordsOf): CertificateWords {
   return {
     platform: [
       'مِنَصَّةُ إِجَازَةٍ',
-      'لِتَعْلِيمِ القُرْآنِ الكَرِيمِ وَالعُلُومِ الشَّرْعِيَّةِ',
+      'لِتَعْلِيمِ القُرْآنِ الكَرِيمِ',
       'قِسْمُ الإِجَازَاتِ القُرْآنِيَّةِ',
     ],
     emblem: 'إِجَازَة',
@@ -112,7 +124,7 @@ export function certificateWords(of: WordsOf): CertificateWords {
     riwaya,
     tariq,
     grantorLabel: grantor.label,
-    chainLine: `* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ ${grantor.of} إِلَى رَسُولِ اللهِ ﷺ.`,
+    chainLine: `* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ ${grantor.of} إِلَى رَسُولِ اللهِ ﷺ${countOf(of.generations)}.`,
     beforeName: `الحَمْدُ للهِ وَحْدَهُ، وَالصَّلَاةُ وَالسَّلَامُ عَلَى مَنْ لَا نَبِيَّ بَعْدَهُ، أَمَّا بَعْدُ: فَقَدْ ${student.read} عَلَيَّ / `,
     afterName: [
       ` ${subject} كَامِلًا غَيْبًا عَنْ ظَهْرِ قَلْبٍ، ${riwaya}${tariq === null ? '' : ` ${tariq}`}،`,

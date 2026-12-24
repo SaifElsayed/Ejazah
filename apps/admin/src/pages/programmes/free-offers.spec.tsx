@@ -89,15 +89,17 @@ const settingOf = (key: string, value: number) => ({
   srsRow: '§3.14',
 });
 
-/** The recitation track's numbers now: 1 each, every 3 days, no cap, fee $6. */
+/** The recitation track's numbers now: 1 each, every 3 days, no cap, fees $2 in Egypt and $6 elsewhere. */
 const NUMBERS = [
   settingOf('free_assessment_count_recitation', 1),
   settingOf('free_assessment_every_days_recitation', 3),
   settingOf('free_assessment_daily_cap_recitation', 0),
+  settingOf('recitation_assessment_price_egypt_usd_cents', 200),
   settingOf('recitation_assessment_price_usd_cents', 600),
   settingOf('free_assessment_count_ijazah', 2),
   settingOf('free_assessment_every_days_ijazah', 0),
   settingOf('free_assessment_daily_cap_ijazah', 10),
+  settingOf('assessment_price_egypt_usd_cents', 300),
   settingOf('assessment_price_usd_cents', 550),
 ];
 
@@ -406,7 +408,7 @@ describe('the turn-on: three steps (FR-736; Q-2 (c), Q-1 (a), Q-f6)', () => {
     );
     fireEvent.click(next(dialog));
     expect(api.freeOffers.start.mutate).not.toHaveBeenCalled();
-    // Ijazah: 2 each, every 0 days (no limit), 10 a day, fee $5.50, in dollars as it is stored (006:T065; DEC-148).
+    // Ijazah: 2 each, every 0 days (no limit), 10 a day, fees $3 in Egypt and $5.50 elsewhere, in dollars as it is stored (006:T065; DEC-148).
     expect(
       await dialog.findByText(ar('admin.freeOffers.dialog.numbers.count', { value: 2 })),
     ).toBeTruthy();
@@ -421,7 +423,8 @@ describe('the turn-on: three steps (FR-736; Q-2 (c), Q-1 (a), Q-f6)', () => {
     expect(
       dialog.getByText(
         ar('admin.freeOffers.dialog.numbers.fee', {
-          value: formatDollars(usdCents(550), 'ar'),
+          egypt: formatDollars(usdCents(300), 'ar'),
+          abroad: formatDollars(usdCents(550), 'ar'),
         }),
       ),
     ).toBeTruthy();
@@ -481,21 +484,24 @@ describe('the turn-on: three steps (FR-736; Q-2 (c), Q-1 (a), Q-f6)', () => {
     });
   });
 
-  it('warns that a fee of 0 is refused (Q-12 (a))', async () => {
-    const api = offersApi(
-      [OPEN],
-      NUMBERS.map((one) => (one.key === 'assessment_price_usd_cents' ? { ...one, value: 0 } : one)),
-    );
-    openPage(api);
-    const dialog = await turnOnDialog(api);
-    fireEvent.click(next(dialog));
-    fireEvent.change(
-      dialog.getByLabelText(ar('admin.freeOffers.dialog.wordLabel', { word: 'تشغيل' })),
-      { target: { value: 'تشغيل' } },
-    );
-    fireEvent.click(next(dialog));
-    expect(await dialog.findByText(ar('admin.freeOffers.dialog.feeUnset'))).toBeTruthy();
-  });
+  it.each(['assessment_price_egypt_usd_cents', 'assessment_price_usd_cents'])(
+    'warns that %s at 0 is refused (Q-12 (a), 006:T085)',
+    async (key) => {
+      const api = offersApi(
+        [OPEN],
+        NUMBERS.map((one) => (one.key === key ? { ...one, value: 0 } : one)),
+      );
+      openPage(api);
+      const dialog = await turnOnDialog(api);
+      fireEvent.click(next(dialog));
+      fireEvent.change(
+        dialog.getByLabelText(ar('admin.freeOffers.dialog.wordLabel', { word: 'تشغيل' })),
+        { target: { value: 'تشغيل' } },
+      );
+      fireEvent.click(next(dialog));
+      expect(await dialog.findByText(ar('admin.freeOffers.dialog.feeUnset'))).toBeTruthy();
+    },
+  );
 
   it.each([
     ['CONFLICT', [{ path: 'track', code: 'free_offer_open' }], 'admin.freeOffers.refused.open'],

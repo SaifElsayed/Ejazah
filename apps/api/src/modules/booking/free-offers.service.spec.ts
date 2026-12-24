@@ -37,7 +37,9 @@ const TX = {} as Transaction;
 const NOW = new Date('2026-12-01T08:00:00Z');
 
 const SETTINGS: Record<string, unknown> = {
+  assessment_price_egypt_usd_cents: 1_000,
   assessment_price_usd_cents: 1_000,
+  recitation_assessment_price_egypt_usd_cents: 0,
   recitation_assessment_price_usd_cents: 0,
   free_assessment_count_ijazah: 1,
   free_assessment_every_days_ijazah: 1,
@@ -48,7 +50,10 @@ const SETTINGS: Record<string, unknown> = {
   admin_list_page_size: 2,
 };
 
-const settings: SettingsReader = { read: async (key, schema) => schema.parse(SETTINGS[key]) };
+const settingsWith = (changed: Record<string, unknown> = {}): SettingsReader => ({
+  read: async (key, schema) => schema.parse({ ...SETTINGS, ...changed }[key]),
+});
+const settings = settingsWith();
 
 function id(n: number): string {
   return `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -150,10 +155,10 @@ const idempotency = {
   }),
 } as never;
 
-function admin(mem: Memory, lines: unknown[] = []) {
+function admin(mem: Memory, lines: unknown[] = [], changed: Record<string, unknown> = {}) {
   return createFreeOfferAdmin({
     idempotency,
-    settings,
+    settings: settingsWith(changed),
     log: { info: (fields: unknown) => void lines.push(fields) },
     store: mem.store,
   });
@@ -242,6 +247,18 @@ describe('freeOffers.start (FR-735, FR-736)', () => {
     );
     expect(mem.offers).toEqual([]);
   });
+
+  // 006:T085 (SRS DEC-204): a track has two fees, and is unset while either is.
+  it.each(['assessment_price_egypt_usd_cents', 'assessment_price_usd_cents'])(
+    'refuses assessment_fee_unset while %s alone is 0',
+    async (key) => {
+      const mem = memory();
+      expect(await causeOf(admin(mem, [], { [key]: 0 }).start(TX, ADMIN, START))).toBe(
+        'assessment_fee_unset',
+      );
+      expect(mem.offers).toEqual([]);
+    },
+  );
 
   it('refuses an end date whose day ended before the turn-on, VALIDATION_FAILED on endsOn', async () => {
     const mem = memory();

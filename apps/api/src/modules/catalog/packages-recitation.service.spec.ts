@@ -33,9 +33,11 @@ const FIXED = { sessionCount: 12, sessionDurationMinutes: 45, price_piasters: 24
 function settingsOf(values: Record<string, unknown>): SettingsReader {
   const seeded: Record<string, unknown> = {
     programme_enabled: 0,
+    assessment_price_egypt_usd_cents: 0,
     assessment_price_usd_cents: 0,
     assessment_duration_minutes: 30,
     recitation_programme_enabled: 0,
+    recitation_assessment_price_egypt_usd_cents: 0,
     recitation_assessment_price_usd_cents: 0,
     recitation_assessment_duration_minutes: 30,
     ...values,
@@ -51,6 +53,7 @@ function settingsOf(values: Record<string, unknown>): SettingsReader {
 /** The recitation switch on with a 300 EGP fee, the ijazah switch off. */
 const RECITATION_ON = {
   recitation_programme_enabled: 1,
+  recitation_assessment_price_egypt_usd_cents: 600,
   recitation_assessment_price_usd_cents: 600,
 };
 
@@ -133,6 +136,7 @@ describe('a new recitation package under the recitation switch (FR-752)', () => 
     const memory = grantedMemory();
     const settings = settingsOf({
       recitation_programme_enabled: 1,
+      assessment_price_egypt_usd_cents: 1_000,
       assessment_price_usd_cents: 1_000,
     });
     const { service } = serviceOver(memory, settings);
@@ -183,18 +187,19 @@ describe('the programme’s availability per track (FR-752)', () => {
     const settings = settingsOf({
       ...RECITATION_ON,
       recitation_assessment_duration_minutes: 45,
+      assessment_price_egypt_usd_cents: 1_000,
       assessment_price_usd_cents: 1_000,
     });
     expect(await programmeAvailabilityOf(settings, 'recitation')).toEqual({
       open: true,
       assessmentPrice_piasters: 30_000,
-      assessmentPrice_usd_cents: 600,
+      assessmentFees: { egypt_usd_cents: 600, abroad_usd_cents: 600 },
       assessmentDurationMinutes: 45,
     });
     expect(await programmeAvailabilityOf(settings, 'ijazah_track')).toEqual({
       open: true,
       assessmentPrice_piasters: 50_000,
-      assessmentPrice_usd_cents: 1_000,
+      assessmentFees: { egypt_usd_cents: 1_000, abroad_usd_cents: 1_000 },
       assessmentDurationMinutes: 30,
     });
   });

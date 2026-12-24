@@ -101,7 +101,9 @@ const use = createCatalogUse({ settings: { read: async (_key, schema) => schema.
 const SWITCHES: Record<string, number> = {
   programme_enabled: 1,
   recitation_programme_enabled: 1,
+  assessment_price_egypt_usd_cents: 1_000,
   assessment_price_usd_cents: 1_000,
+  recitation_assessment_price_egypt_usd_cents: 600,
   recitation_assessment_price_usd_cents: 600,
 };
 const creationSettings: SettingsReader = {
@@ -317,7 +319,10 @@ async function approvedTeacher(
   });
   await insertRow(db, 'teacher_subjects', { teacher_user_id: userId, subject_id: subjectId });
   if (values.launch !== false && subjectId !== LAUNCH_SUBJECT) {
-    await insertRow(db, 'teacher_subjects', { teacher_user_id: userId, subject_id: LAUNCH_SUBJECT });
+    await insertRow(db, 'teacher_subjects', {
+      teacher_user_id: userId,
+      subject_id: LAUNCH_SUBJECT,
+    });
   }
   ijazahs.set(
     userId,

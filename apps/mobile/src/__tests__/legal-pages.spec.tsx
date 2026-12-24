@@ -62,8 +62,8 @@ afterEach(() => {
 
 describe('the legal pages in an in-app browser tab (R1 T208)', () => {
   it.each([
-    ['terms', 'https://api.test/terms?lang=ar&theme=light'],
-    ['privacy', 'https://api.test/privacy?lang=ar&theme=light'],
+    ['terms', 'https://api.test/terms?lang=ar&theme=light&from=app'],
+    ['privacy', 'https://api.test/privacy?lang=ar&theme=light&from=app'],
   ])('opens the %s in the browser tab from its link, never a WebView', async (page, url) => {
     await renderRouter(routes, { initialUrl: '/' });
     await fireEvent.press(screen.getByRole('button', { name: `${page} link` }));
@@ -86,20 +86,22 @@ describe('the legal pages in an in-app browser tab (R1 T208)', () => {
 
   it('asks the page in the language and the scheme the app is in', () => {
     expect(legalPageUrl('privacy', 'en', 'dark')).toBe(
-      'https://api.test/privacy?lang=en&theme=dark',
+      'https://api.test/privacy?lang=en&theme=dark&from=app',
     );
-    expect(legalPageUrl('terms', 'ar', 'light')).toBe('https://api.test/terms?lang=ar&theme=light');
+    expect(legalPageUrl('terms', 'ar', 'light')).toBe(
+      'https://api.test/terms?lang=ar&theme=light&from=app',
+    );
   });
 
   // 002:T267
   it('opens them on the public site where the build names one', () => {
     process.env['EXPO_PUBLIC_WEB_URL'] = 'https://site.test/';
     expect(legalPageUrl('privacy', 'ar', 'light')).toBe(
-      'https://site.test/privacy?lang=ar&theme=light',
+      'https://site.test/privacy?lang=ar&theme=light&from=app',
     );
     process.env['EXPO_PUBLIC_WEB_URL'] = '';
     expect(legalPageUrl('privacy', 'ar', 'light')).toBe(
-      'https://api.test/privacy?lang=ar&theme=light',
+      'https://api.test/privacy?lang=ar&theme=light&from=app',
     );
   });
 });

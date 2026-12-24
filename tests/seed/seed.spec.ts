@@ -150,6 +150,7 @@ const SETTINGS: Record<string, unknown> = {
   // off and the fee unset.
   // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on.
   programme_enabled: 1,
+  assessment_price_egypt_usd_cents: 0,
   assessment_price_usd_cents: 0,
   assessment_duration_minutes: 30,
   programme_offer_hours: 24,
@@ -166,6 +167,7 @@ const SETTINGS: Record<string, unknown> = {
   programme_pay_reminder_hours: 24,
   // 006:T024 (B-FA; SRS §3.14, DEC-115 to DEC-118): the fourteen keys of the conflict check's §2.5.
   recitation_programme_enabled: 1,
+  recitation_assessment_price_egypt_usd_cents: 0,
   recitation_assessment_price_usd_cents: 0,
   recitation_assessment_duration_minutes: 30,
   assessment_teacher_share_percent: 70,
@@ -552,6 +554,7 @@ describe('the seed (T074)', () => {
     // (169 + 6); the two assessment fees now in US cents. 006:T079: + programme_offer_limit_hours and
     // programme_offer_quiet_days (176 + 2). 005:T052: + session_waiting_push_minutes (184 + 1).
     // 004:T113, T114: + ruling_revision_hours and move_request_answer_hours (185 + 2).
-    expect(counts).toEqual([{ subjects: '5', settings: '187', admins: '1' }]);
+    // 006:T085: + Egypt's two assessment fees (187 + 2).
+    expect(counts).toEqual([{ subjects: '5', settings: '189', admins: '1' }]);
   });
 });

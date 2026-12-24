@@ -61,7 +61,7 @@
 // use, and compared once more: the last use may have gone to another. Read and priced by the
 // package's own track. A hold with no country is paid as before, with no quote.
 import type { CheckoutQuotedSummary, PackageTrack } from '@ijazah/contracts';
-import { type Money, money, type Piasters, piasters, type UsdCents, usdCents } from '@ijazah/money';
+import { type Money, money, type Piasters, piasters, usdCents } from '@ijazah/money';
 import { type DayOfWeek, firstOccurrenceAfter } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -69,7 +69,9 @@ import type { LockedTable } from '../../platform/db/row-lock.js';
 import { DomainError, type FieldIssue } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import {
+  type AssessmentFees,
   bookablePackageOf,
+  feeInCountryOf,
   type PackageRow,
   readSlot,
   type SlotRow,
@@ -410,15 +412,21 @@ export interface PayOrderTerms {
   readonly priced?: PricedAmounts;
 }
 
-/** 006:T060: the fee in the hold's country now; undefined with no country or no quotes bound. */
+/**
+ * 006:T060: the fee in the hold's country now, that country's of the two (006:T085); undefined with no
+ * country or no quotes bound.
+ */
 export async function feeInCountry(
   tx: Transaction,
   { countryCode }: Pick<PayHoldRow, 'countryCode'>,
-  assessment_usd_cents: UsdCents | undefined,
+  fees: AssessmentFees | undefined,
   quotes: PayStore['quotes'],
 ): Promise<PricedAmounts | undefined> {
-  if (countryCode == null || assessment_usd_cents === undefined) return undefined;
-  return quotes?.feeNow(tx, { country: countryCode, unit_usd_cents: assessment_usd_cents });
+  if (countryCode == null || fees === undefined) return undefined;
+  return quotes?.feeNow(tx, {
+    country: countryCode,
+    unit_usd_cents: feeInCountryOf(fees, countryCode),
+  });
 }
 
 /**
@@ -431,16 +439,15 @@ export async function payTermsOf(
   target: PayTarget,
   quoted: QuotedSummary,
   programme: ProgrammeReader,
-  inCountry: (
-    assessment_usd_cents: UsdCents | undefined,
-  ) => Promise<PricedAmounts | undefined> = () => Promise.resolve(undefined),
+  inCountry: (fees: AssessmentFees | undefined) => Promise<PricedAmounts | undefined> = () =>
+    Promise.resolve(undefined),
 ): Promise<PayOrderTerms> {
   if (target.kind === 'package') {
     return { kind: 'package', price_piasters: target.price_piasters };
   }
   const availability = await programme(quoted.track);
   if (!availability.open) throw refusedStart(availability.refusal);
-  const priced = await inCountry(availability.assessmentPrice_usd_cents);
+  const priced = await inCountry(availability.assessmentFees);
   const now = {
     price_piasters: priced === undefined ? availability.assessmentPrice_piasters : worthOf(priced),
     ...(priced === undefined ? {} : { priced }),
@@ -553,7 +560,7 @@ export async function enrollOnHold(
     pkg === null ? null : await purchaseTermsOf(pkg, enrolment.programme ?? closedProgramme);
   if (pkg?.isActive === true && now !== null && 'refusal' in now) throw refusedStart(now.refusal);
   const read = now === null || 'refusal' in now ? undefined : now;
-  const priced = await feeInCountry(tx, hold, read?.price_usd_cents, store.quotes);
+  const priced = await feeInCountry(tx, hold, read?.fees, store.quotes);
   const terms: PurchaseTerms | undefined =
     read === undefined || priced === undefined
       ? read
@@ -596,7 +603,8 @@ export async function enrollOnHold(
     const frozen = await store.quotes?.freezeFee(tx, {
       enrollmentId: enrolment.enrollmentId,
       country: priced.country,
-      unit_usd_cents: terms.price_usd_cents ?? usdCents(0),
+      unit_usd_cents:
+        terms.fees === undefined ? usdCents(0) : feeInCountryOf(terms.fees, priced.country),
       at,
     });
     // The discount's last use may have gone to another since the price above was read.

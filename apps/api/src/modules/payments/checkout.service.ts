@@ -133,7 +133,6 @@ import {
   programmeSplitsByMonth,
   shareLeft,
   toPlainNumber,
-  type UsdCents,
 } from '@ijazah/money';
 import { addMinutes } from '@ijazah/time';
 
@@ -205,6 +204,7 @@ import {
   studentCheckoutEnrollment,
   withOutcomeNotices,
 } from '../booking/index.js';
+import type { AssessmentFees } from '../catalog/index.js';
 import { payoutRecipientOf } from '../identity/index.js';
 import {
   type CountryClaim,
@@ -535,7 +535,7 @@ export interface CheckoutSteps {
   feeInCountry?(
     tx: Transaction,
     hold: PayTarget['hold'],
-    fee_usd_cents: UsdCents | undefined,
+    fees: AssessmentFees | undefined,
   ): Promise<PricedAmounts | undefined>;
   /** 006:T061: the enrollment's frozen quotes; none where nothing was frozen (pounds, as before). */
   quoteOf?: typeof quoteOf;
@@ -633,7 +633,7 @@ export function checkoutStepsOver(
   const pay = payStoreOver(payableProgrammeOrderAmong, newBookings, quotes);
   return {
     currentHold: (tx, student, rule) => currentHoldOf(tx, student, rule, undefined, prices),
-    feeInCountry: (tx, hold, fee_usd_cents) => feeInCountry(tx, hold, fee_usd_cents, quotes),
+    feeInCountry: (tx, hold, fees) => feeInCountry(tx, hold, fees, quotes),
     quoteOf,
     enrollmentStatus: (tx, studentUserId, enrollmentId) =>
       enrollmentStatusOf(tx, studentUserId, enrollmentId, undefined, prices?.countries),
@@ -975,14 +975,8 @@ export class CheckoutService {
     const latestExpiry = payByOf(target.hold.expiresAt, terms);
     if (latestExpiry.getTime() <= now.getTime()) throw new DomainError('HOLD_EXPIRED');
     // 006:T005: the order's kind and gross, an assessment's fee checked before the gateway.
-    const payOrder = await payTermsOf(
-      target,
-      quoted,
-      terms.programme ?? closedProgramme,
-      (fee_usd_cents) =>
-        this.#steps.transaction(async (tx) =>
-          this.#steps.feeInCountry?.(tx, target.hold, fee_usd_cents),
-        ),
+    const payOrder = await payTermsOf(target, quoted, terms.programme ?? closedProgramme, (fees) =>
+      this.#steps.transaction(async (tx) => this.#steps.feeInCountry?.(tx, target.hold, fees)),
     );
     const enrollmentId = await this.#steps.drawRowId();
     const recorded = await this.#createAndRecord(

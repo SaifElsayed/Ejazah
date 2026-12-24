@@ -19,6 +19,9 @@
 // window and its 3-step turn-on and turn-off), above a divider (the document's own separator; the
 // design system has no divider of its own); every other setting follows under its group as before,
 // and no top key is drawn there, so the plain change dialog never opens for one.
+//
+// 002:T291: a search by the settings' names (`nameSearch`), over the switches, the free offers and the
+// groups; while it is on, a group with nothing found and the Terms notice are not drawn.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -28,18 +31,22 @@ import {
   type Content,
   DataTable,
   type DataTableColumn,
+  EmptyState,
   InfoButton,
   Page,
   Skeleton,
   TextLink,
+  Toolbar,
 } from '../../design/components';
 import { type Locale, type MessageKey, type MessageValues, useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
+import { FREE_OFFER_TRACKS } from '../programmes/free-offer-words';
 import { type SettingRow, type TermsNotice, useSettings } from './queries';
+import { nameSearch } from './search';
 import { SettingDialog } from './SettingDialog';
-import { TopSwitchesSection } from './TopSwitches';
+import { freeOfferName, TopSwitchesSection } from './TopSwitches';
 import { appliesWords, boundsText, GROUP_LABEL, GROUP_ORDER, labelKey, valueText } from './words';
 
 const ADMINS_PATH = '/settings/admins';
@@ -196,6 +203,7 @@ export function AdminSettings() {
   const navigate = useNavigate();
   const list = useSettings();
   const [changing, setChanging] = useState<SettingRow | null>(null);
+  const [typed, setTyped] = useState('');
 
   const listed = list.data;
   const body = (() => {
@@ -223,12 +231,31 @@ export function AdminSettings() {
       );
     }
     const explainValues = explainValuesOf(listed.items);
+    const search = nameSearch(typed);
+    const found = (name: string) => search === null || search(name);
     const topKeys = listed.topSwitches ?? [];
     const switches = topKeys.flatMap((key) => {
       const row = listed.items.find((setting) => setting.key === key);
       return row === undefined ? [] : [row];
     });
-    const rest = listed.items.filter((setting) => !topKeys.includes(setting.key));
+    const foundSwitches = switches.filter((setting) => found(t(labelKey(setting.key))));
+    const foundOffers =
+      switches.length === 0
+        ? []
+        : FREE_OFFER_TRACKS.filter((track) => found(freeOfferName(t, track)));
+    const top = foundSwitches.length > 0 || foundOffers.length > 0;
+    const rest = listed.items.filter(
+      (setting) => !topKeys.includes(setting.key) && found(t(labelKey(setting.key))),
+    );
+    if (!top && rest.length === 0 && search !== null) {
+      return (
+        <EmptyState
+          icon={{ name: 'search' }}
+          title={t('admin.settings.search.emptyTitle')}
+          text={t('admin.settings.search.emptyText')}
+        />
+      );
+    }
     const groups = GROUP_ORDER.map((group) => {
       const settings = rest.filter((setting) => setting.group === group);
       if (settings.length === 0) return null;
@@ -257,18 +284,13 @@ export function AdminSettings() {
     });
     // R1 T205 as amended: the Terms notice above the groups, when the list answers one.
     const notice =
-      listed.termsNotice === undefined || listed.termsNotice === null ? null : (
+      search !== null || listed.termsNotice === undefined || listed.termsNotice === null ? null : (
         <TermsNoticeSection notice={listed.termsNotice} />
       );
-    return switches.length === 0 ? (
+    return (
       <>
-        {notice}
-        {groups}
-      </>
-    ) : (
-      <>
-        <TopSwitchesSection switches={switches} />
-        <hr />
+        {top ? <TopSwitchesSection switches={foundSwitches} offerTracks={foundOffers} /> : null}
+        {top && (rest.length > 0 || notice !== null) ? <hr /> : null}
         {notice}
         {groups}
       </>
@@ -290,6 +312,15 @@ export function AdminSettings() {
       <Banner icon={{ name: 'info' }} tone="info">
         {t('admin.settings.banner')}
       </Banner>
+      {listed === undefined ? null : (
+        <Toolbar
+          search={{
+            value: typed,
+            onChangeText: setTyped,
+            placeholder: t('admin.settings.search.placeholder'),
+          }}
+        />
+      )}
       {body}
       {changing === null ? null : (
         <SettingDialog

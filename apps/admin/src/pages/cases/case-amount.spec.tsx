@@ -194,22 +194,111 @@ describe('the case’s amount (003:T110)', () => {
     );
   });
 
-  it.each([
-    ['says', true],
-    ['does not say', undefined],
-  ])('006:T082: %s that an objection waits for its ruling', async (_says, awaitsRuling) => {
-    const api = fakeApi({ amount: RECITATION, ...(awaitsRuling ? { awaitsRuling } : {}) });
+  // 006:T082 the objection; PR #189's first review, Minor 2: the review queue.
+  const WAITS = [
+    ['nothing', {}],
+    ['an objection for its ruling', { awaitsRuling: true }],
+    ['a session in the review queue', { awaitsReview: true }],
+    ['both', { awaitsRuling: true, awaitsReview: true }],
+  ] as const;
+
+  it.each(WAITS)('says beside the amount what it waits for: %s', async (_what, waits) => {
+    const api = fakeApi({ amount: RECITATION, ...waits });
     await inBothLocales(
       () => open(api),
       async (t) => {
         const section = await screen.findByRole('region', {
           name: t('admin.money.caseAmount.title'),
         });
-        const line = within(section).queryByText(t('admin.money.caseAmount.awaitsRuling'));
-        expect(line !== null).toBe(awaitsRuling === true);
+        for (const line of ['awaitsRuling', 'awaitsReview'] as const) {
+          const said = within(section).queryByText(t(`admin.money.caseAmount.${line}`));
+          expect(said !== null).toBe(line in waits);
+        }
       },
     );
   });
+
+  // PR #188's fourth review, Minor 2: the fee's case shows no amount, and said nothing of the objection.
+  it.each(WAITS.slice(1))(
+    'says on a case with no amount to settle it before the fee is refunded: %s',
+    async (_what, waits) => {
+      const api = fakeApi(waits, 'assessment_refund_request');
+      await inBothLocales(
+        () => open(api),
+        async (t) => {
+          const first = 'awaitsRuling' in waits ? 'feeAwaitsRuling' : 'feeAwaitsReview';
+          expect(await screen.findByText(t(`admin.money.caseAmount.${first}`))).toBeTruthy();
+          const review = screen.queryByText(t('admin.money.caseAmount.feeAwaitsReview'));
+          expect(review !== null).toBe('awaitsReview' in waits);
+          for (const none of ['title', 'awaitsRuling', 'awaitsReview'] as const) {
+            expect(screen.queryByText(t(`admin.money.caseAmount.${none}`))).toBeNull();
+          }
+        },
+      );
+    },
+  );
+
+  // PR #189's first review, Minor 1: refunded before by the administration's own decision, the
+  // difference may be nothing or below it (DEC-91). Its second review, Minor 1: nor is one session's
+  // price always what is left; it may be refunded already, ruled back, or two sessions' price.
+  it('on a close for the student’s fault, asks for what is left of the due and names no difference', async () => {
+    const api = fakeApi(
+      {
+        amount: {
+          cause: 'student_fault_close',
+          owed_piasters: 10_625,
+          decision_piasters: EGP(500),
+          release_piasters: 0,
+          refunded_piasters: 31_875,
+        },
+      },
+      'ruling_after_close',
+    );
+    await inBothLocales(
+      () => open(api),
+      async (t) => {
+        const section = await screen.findByRole('region', {
+          name: t('admin.money.caseAmount.title'),
+        });
+        const said = within(section);
+        expect(said.getByText(t('admin.money.caseAmount.afterCloseFault'))).toBeTruthy();
+        expect(said.queryByText(t('admin.money.caseAmount.afterClose'))).toBeNull();
+        expect(t('admin.money.caseAmount.afterCloseFault')).not.toMatch(
+          /ثمن|الفرق|price|difference/u,
+        );
+      },
+    );
+  });
+
+  it.each([
+    ['ruling_after_close', true],
+    ['teacher_ended', false],
+  ])(
+    '006:T084: a %s case says that an outcome was settled after the first one closed: %s',
+    async (reason, said) => {
+      const api = fakeApi({ amount: RECITATION }, reason);
+      await inBothLocales(
+        () => open(api),
+        async (t) => {
+          const section = await screen.findByRole('region', {
+            name: t('admin.money.caseAmount.title'),
+          });
+          const line = within(section).queryByText(t('admin.money.caseAmount.afterClose'));
+          expect(line !== null).toBe(said);
+          expect(
+            within(section).queryByText(t('admin.money.caseAmount.afterCloseFault')),
+          ).toBeNull();
+          if (said) {
+            expect(
+              screen.getAllByText(t('admin.cases.reason.rulingAfterClose')).length,
+            ).toBeTruthy();
+            // The second review, Minor 2: a review can open it where nothing grew.
+            expect(line?.textContent).toMatch(/^(?:(?!فزاد|too|grew).)*(?:إن كان|If the student)/u);
+          }
+        },
+      );
+    },
+  );
 
   it('draws nothing for a case the read gives no amount', async () => {
     const api = fakeApi({}, 'gender_correction');

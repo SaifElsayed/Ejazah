@@ -105,8 +105,9 @@ function world(
         if (key === 'discovery_page_size') return schema.parse(PAGE_SIZE);
         if (key === 'programme_enabled') return schema.parse(programme.enabled);
         // 006:T059 (rule d): each track's own fee; the cases here give both the same.
-        if (key === 'assessment_price_usd_cents') return schema.parse(programme.fee);
-        if (key === 'recitation_assessment_price_usd_cents') return schema.parse(programme.fee);
+        if (/^assessment_price_(egypt_)?usd_cents$/.test(key)) return schema.parse(programme.fee);
+        if (/^recitation_assessment_price_(egypt_)?usd_cents$/.test(key))
+          return schema.parse(programme.fee);
         if (key === 'assessment_teacher_share_percent') return schema.parse(70);
         if (key !== 'document_link_ttl_seconds') throw new SettingError(key, 'missing');
         return schema.parse(TTL_SECONDS);

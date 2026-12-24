@@ -82,6 +82,11 @@ import {
   type WindowDays,
   windowDaysOf,
 } from '../sessions/index.js';
+import {
+  endCaseOpen,
+  openEndCaseAfterRuling,
+  type RefundLeftByEndOf,
+} from './end-refund.service.js';
 import { type EnrollmentOutcome, recordEnrollmentEvents } from './enrollment-events.repository.js';
 import {
   type ActiveHold,
@@ -235,6 +240,7 @@ export function createEnrollmentSide({
   programmes = { deleteProgrammeCard: noProgrammeCardYet, log: SILENT },
   feeStands,
   feeLeftByDropout,
+  refundLeftByEnd,
 }: {
   readonly settings: SettingsReader;
   readonly now?: () => Date;
@@ -245,6 +251,8 @@ export function createEnrollmentSide({
   readonly feeStands?: AssessmentFeeStandsOf;
   /** 006:T082 (PR #188's first review, finding 1): payments' (`feeLeftByDropoutOf`). */
   readonly feeLeftByDropout?: FeeLeftByDropoutOf;
+  /** 006:T084 (SRS DEC-203): payments' (`refundLeftByEndOf`). */
+  readonly refundLeftByEnd?: RefundLeftByEndOf;
 }): EnrollmentSide {
   // R-205's buffer, and (T070) the window of a closing's hold, each read only when it is needed.
   const reads: OccupancyReads = {
@@ -315,6 +323,10 @@ export function createEnrollmentSide({
       (await compensationCasesOf(tx, id)).some(
         ({ reason, status }) => reason === 'assessment_refund_request' && status === 'open',
       ),
+    // 006:T084: a lesson's price, once a ruling after the end's case was closed says it was not taken.
+    openEndCaseAfterRuling: (tx, id) =>
+      openEndCaseAfterRuling(tx, id, { log: programmes.log, refundLeft: refundLeftByEnd }),
+    endCaseOpen: (tx, id) => endCaseOpen(tx, id),
     // B-FA lane x (Q-p2): `sessions.get`'s instant, by `programme.noSuitableTime`'s own rule.
     noTimeCancelOpensAt: async (tx, id) =>
       noTimeCancelOpensAtFor(

@@ -15,6 +15,8 @@
 // titles and bodies, which the worker's `deliver-notification` renders in the user's language at send
 // time (`pushCopyRenderer`).
 //
+// 002:T290: `web.site`, the public site's page.
+//
 // WHAT IS WRITTEN
 //
 //   apps/api/src/platform/web/i18n/ar.ts   `export const ar = { … }`: the Arabic keys
@@ -38,7 +40,12 @@ export const WEB_COPY_SOURCES = {
 export type WebCopyLanguage = keyof typeof WEB_COPY_SOURCES;
 
 /** The keys the API's pages render, each a group or a leaf of the catalogue, copied whole. */
-export const WEB_COPY_KEYS = ['web.deleteAccount', 'web.notFound', 'notifications.push'] as const;
+export const WEB_COPY_KEYS = [
+  'web.deleteAccount',
+  'web.notFound',
+  'web.site',
+  'notifications.push',
+] as const;
 
 /** Every file this generator writes, in the order of the languages. */
 export const WEB_COPY_FILES = [

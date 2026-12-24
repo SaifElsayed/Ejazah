@@ -144,13 +144,15 @@ export const disputesReviseInput = z.strictObject({
 /**
  * What the earlier ruling did that the revision leaves as it is. 006:T079 (PR #187's third review):
  * `fee_case_open`, revised back to the student's absence while the case that asks for the assessment's
- * fee is open; an administrator closes it. Additive (R-API-9).
+ * fee is open; an administrator closes it. 006:T084 (SRS DEC-203): `end_case_open`, revised back to an
+ * outcome that takes the lesson while the case that asks for its price is open. Additive (R-API-9).
  */
 export const notUndone = z.enum([
   'party_suspended',
   'party_banned',
   'enrollment_ended',
   'fee_case_open',
+  'end_case_open',
 ]);
 
 export const disputesReviseOutput = z.object({

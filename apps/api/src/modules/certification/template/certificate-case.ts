@@ -9,7 +9,7 @@
 // fields (005:T037, the owner's approved text of 2026-12-15); the genders choose among them.
 //
 // THE FOLDER. Typst reads only below `--root`, so each render gets a fresh folder in the system's
-// temporary directory holding the template, the case and the signature copy, and nothing else; the
+// temporary directory holding the template, its logo, the case and the signature copy, no more; the
 // fonts come from the vendored Amiri beside this file (`--font-path`), the system's never
 // (`--ignore-system-fonts`). The template imports no package, so the compiler fetches nothing. The
 // folder is removed when the render settles, whatever its outcome.
@@ -71,8 +71,11 @@ const TEMPLATE_DIRECTORY = fileURLToPath(
 );
 export const CERTIFICATE_TEMPLATE_FILE = join(TEMPLATE_DIRECTORY, 'certificate.typ');
 export const CERTIFICATE_FONTS_DIRECTORY = join(TEMPLATE_DIRECTORY, 'fonts');
+/** 005:T055: the app's logo, the header's emblem; a spec holds it to the design's file. */
+export const CERTIFICATE_LOGO_FILE = join(TEMPLATE_DIRECTORY, 'logo.svg');
 
 const TEMPLATE_NAME = 'certificate.typ';
+const LOGO_NAME = 'logo.svg';
 const CASE_NAME = 'case.json';
 const PDF_NAME = 'certificate.pdf';
 
@@ -102,6 +105,7 @@ export async function prepareCertificateFolder(
   }
   const template = join(folder, TEMPLATE_NAME);
   await copyFile(CERTIFICATE_TEMPLATE_FILE, template);
+  await copyFile(CERTIFICATE_LOGO_FILE, join(folder, LOGO_NAME));
   // A case with no number is the preview's: the template marks it and leaves the dated line out.
   const issued =
     'certificateNumber' in certificate

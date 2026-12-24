@@ -3,7 +3,8 @@
 // group's `admin.settings.groups.<group>`, both checked for every registry key and group, in both
 // languages, by `tests/admin-i18n/settings-labels.spec.ts`. The groups come in the contract's order
 // (`settingGroup`, the registry's `SettingGroup`). A value is drawn with its unit: a list item by item,
-// a rate limit as «N per S s», a key no row holds as not set. A bound as the registry states it (its
+// a rate limit as its count and its window, a length of time in days, hours and minutes whatever unit it
+// is stored in (002:T291), a key no row holds as not set. A bound as the registry states it (its
 // minimum included or not, its maximum where one stands). A change is written in the setting's own
 // shape (`draftOf`, `parsedDraft`), and a refused one is said by its code: VALIDATION_FAILED with
 // one of `settingUpdateRefusal`'s reasons in its own words, `CONFLICT` as the panel's reused-key
@@ -198,6 +199,36 @@ const UNIT: Readonly<Record<Exclude<Unit, 'rate_limit' | 'version'>, MessageKey>
   usd_cents: 'admin.settings.units.usdCents',
 };
 
+/** The parts a length of time is read in, the longest first. */
+const TIME_PARTS = ['days', 'hours', 'minutes', 'seconds'] as const;
+type TimePart = (typeof TIME_PARTS)[number];
+const SECONDS_IN: Readonly<Record<TimePart, number>> = {
+  days: 86_400,
+  hours: 3_600,
+  minutes: 60,
+  seconds: 1,
+};
+
+function isTimePart(unit: Unit): unit is TimePart {
+  return (TIME_PARTS as readonly Unit[]).includes(unit);
+}
+
+/**
+ * A length of time as a person says it, whatever unit the setting is stored in (002:T291): 1,440
+ * minutes are a day, 120 two hours, 65 an hour and 5 minutes. Weeks stay weeks.
+ */
+function timeText(t: Translate, locale: Locale, unit: TimePart, value: number): string {
+  let left_seconds = value * SECONDS_IN[unit];
+  const said: string[] = [];
+  for (const part of TIME_PARTS) {
+    const whole = Math.floor(left_seconds / SECONDS_IN[part]);
+    if (whole > 0) said.push(t(UNIT[part], { value: whole }));
+    left_seconds -= whole * SECONDS_IN[part];
+  }
+  if (said.length === 0) return t(UNIT[unit], { value });
+  return new Intl.ListFormat(formattingTag(locale), { type: 'conjunction' }).format(said);
+}
+
 interface RateLimit {
   readonly limit: number;
   readonly window_seconds: number;
@@ -232,7 +263,7 @@ function amount(t: Translate, locale: Locale, unit: Unit, value: SettingValue): 
     return unit === 'piasters' ? t(UNIT.piasters, { value: drawn }) : drawn;
   }
   if (typeof value === 'number' && unit !== 'rate_limit' && unit !== 'version') {
-    return t(UNIT[unit], { value });
+    return isTimePart(unit) ? timeText(t, locale, unit, value) : t(UNIT[unit], { value });
   }
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
@@ -247,7 +278,7 @@ export function valueText(
   if (isRateLimit(value)) {
     return t('admin.settings.value.rateLimit', {
       limit: value.limit,
-      window: value.window_seconds,
+      window: timeText(t, locale, 'seconds', value.window_seconds),
     });
   }
   if (Array.isArray(value)) {
@@ -258,33 +289,71 @@ export function valueText(
   return amount(t, locale, unit, value);
 }
 
-/** A bound's number as the page writes it: an amount in its currency, any other as itself. */
+/** A bound's number as the page writes it: an amount in its currency, a length of time in words. */
 type BoundNumber = (value: number) => string | number;
 
-function boundText(t: Translate, { min, minExclusive, max }: Bound, written: BoundNumber): string {
+/** The bound both of whose ends are numbers, or, for lengths of time, words («يومان», not «يومين»). */
+type BetweenKey = 'admin.settings.bounds.between' | 'admin.settings.bounds.betweenTimes';
+
+function boundText(
+  t: Translate,
+  { min, minExclusive, max }: Bound,
+  written: BoundNumber,
+  between: BetweenKey = 'admin.settings.bounds.between',
+): string {
   if (max === null) {
     return t(minExclusive ? 'admin.settings.bounds.above' : 'admin.settings.bounds.atLeast', {
       min: written(min),
     });
   }
-  return t(minExclusive ? 'admin.settings.bounds.aboveUpTo' : 'admin.settings.bounds.between', {
+  return t(minExclusive ? 'admin.settings.bounds.aboveUpTo' : between, {
     min: written(min),
     max: written(max),
   });
 }
 
-/** The bounds as the registry states them; an amount in its currency (006:T002, 006:T054). */
+/**
+ * The bounds as the registry states them; an amount in its currency (006:T002, 006:T054), a length
+ * of time as its value is said.
+ */
 export function boundsText(
   t: Translate,
   locale: Locale,
-  { bounds, unit }: Pick<AdminSetting, 'bounds' | 'unit'>,
+  setting: Pick<AdminSetting, 'bounds' | 'unit'>,
 ): string {
-  const written: BoundNumber = (value) => amountText(t, locale, unit, value) ?? value;
+  const { unit } = setting;
+  if (isTimePart(unit)) {
+    const inWords: BoundNumber = (value) => timeText(t, locale, unit, value);
+    return boundsWritten(t, setting, inWords, 'admin.settings.bounds.betweenTimes');
+  }
+  return boundsWritten(t, setting, (value) => amountText(t, locale, unit, value) ?? value);
+}
+
+/** What a field takes, under it: a length of time is typed as a number of the setting's own unit. */
+export function typedHint(
+  t: Translate,
+  locale: Locale,
+  setting: Pick<AdminSetting, 'bounds' | 'unit'>,
+): string {
+  const { unit } = setting;
+  if (!isTimePart(unit)) return boundsText(t, locale, setting);
+  const bounds = boundsWritten(t, setting, (value) => value);
+  return `${t(`admin.dialogs.confirm.changeSetting.typedIn.${unit}`)} · ${bounds}`;
+}
+
+function boundsWritten(
+  t: Translate,
+  { bounds }: Pick<AdminSetting, 'bounds'>,
+  written: BoundNumber,
+  between?: BetweenKey,
+): string {
   switch (bounds.shape) {
     case 'number':
-      return boundText(t, bounds.value, written);
+      return boundText(t, bounds.value, written, between);
     case 'list':
-      return t('admin.settings.bounds.each', { bound: boundText(t, bounds.each, written) });
+      return t('admin.settings.bounds.each', {
+        bound: boundText(t, bounds.each, written, between),
+      });
     case 'rate_limit':
       return t('admin.settings.bounds.rateLimit', {
         limit: boundText(t, bounds.limit, written),

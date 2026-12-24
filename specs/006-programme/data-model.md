@@ -221,7 +221,7 @@ DELETE and TRUNCATE revoked from the application role; UPDATE granted on `ended_
   postponement).
 - New: `assessment_kind`, `free_offer_end_reason`, `free_offer_period_mode`, `free_return_reason`, `not_held_answer`.
 - The compensation case's `assessment_refund_request` is no enum: `disputes.reason` is text and the value joins
-  `COMPENSATION_REASONS` in code with T029 (Q-d3 (a)).
+  `COMPENSATION_REASONS` in code with T029 (Q-d3 (a)). T084's `ruling_after_close` (SRS DEC-203) likewise.
 
 ### Settings (114 → 128)
 

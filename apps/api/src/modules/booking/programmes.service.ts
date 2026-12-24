@@ -132,7 +132,6 @@ import {
   piasters,
   programmeMonthCount,
   type ProgrammeOfferAmounts,
-  type UsdCents,
 } from '@ijazah/money';
 import {
   addDays,
@@ -167,6 +166,7 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import {
+  type AssessmentFees,
   type BookablePackage,
   type PackageRow,
   priceForLength,
@@ -400,8 +400,8 @@ export interface BookingTerms {
 /** The terms and the price the order is created at. */
 export interface PurchaseTerms extends BookingTerms {
   readonly price_piasters: Piasters;
-  /** 006:T060: the assessment's fee as it is set, which its quote is priced from. */
-  readonly price_usd_cents?: UsdCents;
+  /** 006:T060: the assessment's fees as they are set, one of which its quote is priced from. */
+  readonly fees?: AssessmentFees;
   /** 006:T060 (FR-808): the fee in the hold's country now, where one priced it. */
   readonly priced?: PricedAmounts;
 }
@@ -421,9 +421,7 @@ async function assessmentOf(
     sessionCount: 1,
     sessionDurationMinutes: availability.assessmentDurationMinutes,
     price_piasters: availability.assessmentPrice_piasters,
-    ...(availability.assessmentPrice_usd_cents === undefined
-      ? {}
-      : { price_usd_cents: availability.assessmentPrice_usd_cents }),
+    ...(availability.assessmentFees === undefined ? {} : { fees: availability.assessmentFees }),
   };
 }
 
@@ -4234,9 +4232,12 @@ const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
 /** 006:T079 (SRS DEC-183): what an open `no_offer` item's decision rests on. */
 type OpenNoOffer = Pick<ProgrammeRequestItem, 'offerStillOpen' | 'feeOnClose'>;
 
-/** Whether the assessment was held, or that its dispute is open; neither on a package without one, nor
- *  while the assessment waits in the review queue. */
-type AssessmentKnown = Pick<ProgrammeRequestItem, 'assessmentHeld' | 'assessmentDisputed'>;
+/** Whether the assessment was held, or what it waits for before anybody knows: its dispute's ruling, or
+ *  its review (an item alone says that one). Nothing on a package without one. */
+type AssessmentKnown = Pick<
+  ProgrammeRequestItem,
+  'assessmentHeld' | 'assessmentDisputed' | 'assessmentUnderReview'
+>;
 
 /** An item as the administrator's reads show it; what is known of the assessment on a `no_offer` one. */
 function requestItemOf(
@@ -4295,7 +4296,7 @@ export function createProgrammeAdminReads(dependencies: {
     if (kind === 'delivered') return { assessmentHeld: true };
     const waitsFor = await store.assessmentWaitsFor(tx, enrollmentId);
     if (waitsFor === 'ruling') return { assessmentDisputed: true };
-    return waitsFor === 'review' ? {} : { assessmentHeld: false };
+    return waitsFor === 'review' ? { assessmentUnderReview: true } : { assessmentHeld: false };
   };
   const nameIn = (names: ReadonlyMap<string, string>, userId: string) => ({
     displayName: names.get(userId) ?? '',
@@ -4463,7 +4464,7 @@ export function createProgrammeAdminReads(dependencies: {
         requests: requests.map((item) => requestItemOf(item, outcome, openNoOffer)),
         // Whether a card is saved, never a card detail (Q-9 (a), SC-707).
         cardSaved: month.cardSaved === true,
-        ...(unreleased ? outcome : {}),
+        ...(unreleased && outcome.assessmentUnderReview !== true ? outcome : {}),
         ...(feeCaseOpen ? { feeCaseOpen } : {}),
         assessmentKind: view.assessmentKind,
         ...(feeFrom === null ? {} : { feeFromEnrollmentId: feeFrom }),

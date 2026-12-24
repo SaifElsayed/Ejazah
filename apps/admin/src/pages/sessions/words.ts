@@ -175,6 +175,8 @@ export const CASE_REASON: Readonly<Record<MonitoredCase['reason'], MessageKey>> 
   assessment_refund_request: 'admin.sessions.caseReason.assessmentRefundRequest',
   // 004:T091 (R3; the owner's B2 (a) of 2026-12-14): a Teacher-No-Show with no free make-up time.
   no_free_makeup_time: 'admin.sessions.caseReason.noFreeMakeupTime',
+  // 006:T084 (SRS DEC-203): a ruling after the end's case was closed added to the refund.
+  ruling_after_close: 'admin.sessions.caseReason.rulingAfterClose',
 };
 
 export const CASE_STATUS: Readonly<Record<MonitoredCase['status'], Drawn>> = {

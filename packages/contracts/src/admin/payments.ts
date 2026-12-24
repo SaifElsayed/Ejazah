@@ -461,9 +461,15 @@ export const paymentsCaseAmountOutput = z.object({
   amount: paymentsCaseAmount.optional(),
   /**
    * 006:T082 (SRS DEC-199): a session of the enrollment is under a dispute not ruled yet, so an amount
-   * that follows the outcomes may change with the ruling. Additive (R-API-9).
+   * that follows the outcomes may change with the ruling. With no `amount` (PR #188's fourth review),
+   * the case asks for the assessment's fee, which the ruling may say is kept. Additive (R-API-9).
    */
   awaitsRuling: z.literal(true).optional(),
+  /**
+   * PR #189's first review: a session of the enrollment waits in the review queue, its outcome not
+   * settled yet, so the amount may change with it. With no `amount`, as above. Additive (R-API-9).
+   */
+  awaitsReview: z.literal(true).optional(),
 });
 
 export type PaymentsCaseAmountInput = z.infer<typeof paymentsCaseAmountInput>;

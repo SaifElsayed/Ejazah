@@ -12,6 +12,7 @@
 // The three time-change switches (add, swap, remove; `TIME_CHANGE_SWITCHES`) are drawn in a shaded
 // group «تغيير المواعيد» (the design's surface card) beside «تعدد المواعيد» (`MULTIPLE_TIMES_SWITCH`),
 // right after it, or after the other switches while it is not listed; only the keys the read names.
+// 002:T291: under the page's search, only the switches and the offers it is given, those found.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -25,7 +26,7 @@ import {
   ListRow,
   TextLink,
 } from '../../design/components';
-import { type MessageKey, useT } from '../../i18n';
+import { type MessageKey, type MessageValues, useT } from '../../i18n';
 import { FREE_OFFER_TRACKS, TRACK_LABEL } from '../programmes/free-offer-words';
 import { type FreeOfferTrack, useFreeOffersPage } from '../programmes/queries';
 import type { SettingRow } from './queries';
@@ -47,11 +48,22 @@ export const TIME_CHANGE_SWITCHES: readonly string[] = [
 /** A key's explanation, the page's own (`admin.settings.explain.<key>`). */
 const explainKey = (key: string) => `admin.settings.explain.${key}` as MessageKey;
 
+/** What a track's free offer is called here; the page's search reads it too. */
+export function freeOfferName(
+  t: (key: MessageKey, values?: MessageValues) => string,
+  track: FreeOfferTrack,
+): string {
+  return t('admin.settings.top.freeOffer', { track: t(TRACK_LABEL[track]) });
+}
+
 export function TopSwitchesSection({
   switches,
+  offerTracks = FREE_OFFER_TRACKS,
 }: {
   /** The top switches' rows, in `topSwitches`' order. */
   readonly switches: readonly SettingRow[];
+  /** The tracks whose free offer is drawn. */
+  readonly offerTracks?: readonly FreeOfferTrack[];
 }) {
   const t = useT();
   const navigate = useNavigate();
@@ -117,7 +129,7 @@ export function TopSwitchesSection({
         key={`free-offer-${track}`}
         label={
           <span className="stack gap-half">
-            <strong>{t('admin.settings.top.freeOffer', { track: t(TRACK_LABEL[track]) })}</strong>
+            <strong>{freeOfferName(t, track)}</strong>
             <span className="text-caption tone-muted">{t('admin.settings.top.freeOfferHint')}</span>
           </span>
         }
@@ -164,7 +176,7 @@ export function TopSwitchesSection({
       )}
       <List>
         {plain.slice(cut).map(switchRow)}
-        {FREE_OFFER_TRACKS.map(offerRow)}
+        {offerTracks.map(offerRow)}
       </List>
       {switching === null ? null : (
         <SwitchDialog setting={switching} onClose={() => setSwitching(null)} />

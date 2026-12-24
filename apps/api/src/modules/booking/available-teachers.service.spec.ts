@@ -176,8 +176,10 @@ describe('003:T137: createAvailableTeachers', () => {
     } as unknown as Database;
     const stored: Record<string, unknown> = {
       first_session_lead_hours: 12,
+      assessment_price_egypt_usd_cents: 1_000,
       assessment_price_usd_cents: 1_000,
       assessment_duration_minutes: 45,
+      recitation_assessment_price_egypt_usd_cents: 500,
       recitation_assessment_price_usd_cents: 500,
       recitation_assessment_duration_minutes: 30,
     };
@@ -233,8 +235,10 @@ describe('003:T137: booking’s entry and the discovery services', () => {
     } as unknown as Database;
     const stored: Record<string, unknown> = {
       first_session_lead_hours: 12,
+      assessment_price_egypt_usd_cents: 1_000,
       assessment_price_usd_cents: 1_000,
       assessment_duration_minutes: 45,
+      recitation_assessment_price_egypt_usd_cents: 500,
       recitation_assessment_price_usd_cents: 500,
       recitation_assessment_duration_minutes: 30,
     };

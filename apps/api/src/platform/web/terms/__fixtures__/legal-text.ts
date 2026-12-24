@@ -9,8 +9,8 @@
 
 /** What a page writes for each placeholder of the drafts. */
 export const LEGAL_PLACEHOLDERS: Readonly<Record<string, string>> = {
-  // The privacy policy's: 002:T267's text of 2026-12-23.
-  '[تاريخ النشر]': '2026-12-23',
+  // The privacy policy's: 002:T267's text, its place written on 2026-12-24 (002:T290).
+  '[تاريخ النشر]': '2026-12-24',
 };
 
 export type LegalBlockKind = 'h2' | 'p' | 'li' | 'th' | 'td';

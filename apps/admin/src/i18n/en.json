@@ -670,7 +670,8 @@
         "studentComplaintEnded": "The administration ended the enrollment on a complaint against the student",
         "accountDeleted": "The administration deleted the student’s account at their request, ending the enrollment",
         "assessmentRefundRequest": "Assessment fee refund request",
-        "noFreeMakeupTime": "No make-up time is free"
+        "noFreeMakeupTime": "No make-up time is free",
+        "rulingAfterClose": "A session ruled as not counted after the case of the end was closed"
       },
       "status": {
         "dismissed": "Dismissed",
@@ -1151,6 +1152,12 @@
           "subtitle": "Now: {value}",
           "title": "Change {setting}",
           "valueLabel": "New value",
+          "typedIn": {
+            "days": "Type a number of days",
+            "hours": "Type a number of hours",
+            "minutes": "Type a number of minutes",
+            "seconds": "Type a number of seconds"
+          },
           "windowLabel": "Window (seconds)",
           "noLimit": "No limit",
           "noLimitHint": "The setting is saved as 0, which means no limit. Clear the check to type a number.",
@@ -1805,6 +1812,7 @@
         "effect": "Only the session’s outcome changes, to the one chosen; the earlier ruling stays recorded and the revision is written beside it. A revision lifts no suspension or ban, and reopens no enrollment that ended. If the new outcome owes the student a remedy, it is offered at once while the enrollment is running and neither party’s account is suspended, and a make-up already booked stays as it is. If it owes none, a booked make-up is withdrawn. Once the make-up has started, the outcome can no longer be revised.",
         "notUndone": {
           "enrollment_ended": "The enrollment is no longer active, and the revision does not reopen it.",
+          "end_case_open": "The case that asks for the session's price back for the student is still open, and the revision does not close it. Decide it from \"Cases and complaints\".",
           "fee_case_open": "The case that asks for the student's assessment fee back is still open, and the revision does not close it. Decide it from \"Cases and complaints\".",
           "party_banned": "The account ban the earlier ruling ordered stays as it is; the revision does not lift it. It is acted on through its usual path.",
           "party_suspended": "The account suspension the earlier ruling ordered stays as it is; the revision does not lift it. It is lifted on its usual path."
@@ -2552,7 +2560,12 @@
         "awaited": "Awaiting the pounds received",
         "awaitedNote": "What one of this enrollment’s orders brought in pounds is not recorded yet, so the amounts computed from it are not shown. What the student gets back is known in their currency.",
         "awaitedLink": "Record it on the payments page",
+        "afterClose": "The case of this enrollment's end was closed, then the outcome of one of its sessions was settled. If the student is owed more here than what was refunded, refund the difference, except what the administration had already decided not to refund.",
+        "afterCloseFault": "The case of this enrollment's end was closed, then the outcome of one or more of its sessions was settled. Refund what is still to be refunded of “Owed to the student”, and do not take off it what the administration had refunded by its own decision. If nothing is left of it, close the case.",
         "awaitsRuling": "One of this enrollment's sessions is under a dispute that waits for its ruling, and this amount may change after it. Rule on the dispute before you close the case.",
+        "awaitsReview": "One of this enrollment's sessions is in the review queue, its outcome not settled yet, and this amount may change once it is. Settle it on the “Session review” page before you close the case.",
+        "feeAwaitsRuling": "The assessment or its make-up is under a dispute that waits for its ruling. Rule on the dispute before you refund the fee: if the student is found to have missed the assessment, it is not refunded.",
+        "feeAwaitsReview": "The assessment or its make-up is in the review queue, its outcome not settled yet. Settle it on the “Session review” page before you refund the fee: if the student is found to have missed the assessment, it is not refunded.",
         "loading": "Working out the amount owed…",
         "failed": "The amount owed for this case could not be loaded. Try again before closing it."
       },
@@ -3100,6 +3113,7 @@
       "row": {
         "assessmentDisputed": "Assessment under dispute",
         "assessmentNotHeld": "Assessment not held",
+        "assessmentUnderReview": "Assessment in the review queue",
         "late": "{days, plural, =0 {Under a day} one {# day} other {# days}}",
         "noReasonYet": "No reason recorded yet; it is recorded at the decision.",
         "openedAt": "Opened {date}",
@@ -3134,6 +3148,7 @@
         "noOfferReported": "The student reported that the teacher’s offer has not arrived.",
         "noOfferNotHeld": "The assessment was not held, so no offer follows it.",
         "noOfferDisputed": "The assessment is under dispute, so whether it was held is not known yet, and no offer is sent before the ruling.",
+        "noOfferUnderReview": "The assessment is in the review queue, so whether it was held is not known yet, and no offer is sent before it is settled. Settle it first on the “Session review” page.",
         "offerStillOpen": "The teacher can still send the offer, and this item closes by itself when they do.",
         "offerTimeOver": "The time set for sending the offer has ended; no offer is taken until you decide.",
         "payBlocked": "The time to pay the rest passed while the teacher's payout account was not verified, so the student could not pay. While the item is open the offer does not lapse and the student cannot pay, even once the account is verified.",
@@ -3518,6 +3533,7 @@
         "aboveUpTo": "Above {min}, up to {max}",
         "atLeast": "At least {min}",
         "between": "From {min} to {max}",
+        "betweenTimes": "From {min} to {max}",
         "each": "Each: {bound}",
         "none": "No numeric bounds",
         "rateLimit": "Requests: {limit} · Window in seconds: {window}"
@@ -3577,7 +3593,8 @@
         "assessment_duration_minutes": "The assessment session’s length in minutes: 30, 45 or 60.",
         "assessment_not_held_answer_hours": "The hours the other party has to agree that the assessment did not happen. Agreed: a new time, nothing counted. Refused or not answered: nothing changes. 1 to 72.",
         "assessment_not_held_claim_hours": "The hours after the assessment's scheduled end in which either party may ask for it to count as not held, with a reason. 1 to 72. While a request waits, the teacher's time to send the offer and the share's release wait too.",
-        "assessment_price_usd_cents": "The assessment’s fee in dollars, one amount for every ijazah-track teacher. The student sees and pays it in the currency of their country. While it is zero no programme package is published and no assessment is booked.",
+        "assessment_price_egypt_usd_cents": "The assessment’s fee in dollars for a student in Egypt, for every ijazah-track teacher. The student sees and pays it in pounds. If Egypt has a discount on the «Prices and countries» page, it is taken off this fee too. While it is zero no programme package is published and no assessment is booked in any country, even if the other countries’ fee is set.",
+        "assessment_price_usd_cents": "The assessment’s fee in dollars for a student in any country but Egypt, for every ijazah-track teacher. The student sees and pays it in the currency of their country. If their country has a discount, it is taken off this fee too. While it is zero no programme package is published and no assessment is booked in any country, even if Egypt’s fee is set.",
         "assessment_reschedule_days": "The days from a postponement request within which the assessment's new time must lie, from the make-up times the teacher adds. 1 to 28.",
         "assessment_teacher_share_percent": "The teacher's share of a paid assessment's fee, for both tracks, copied to the programme when it starts; a change reaches new programmes only. Example: a fee of 500 EGP at 70% gives the teacher 350. A free assessment pays the teacher nothing.",
         "attendance_threshold_pct": "The share of the scheduled session time which, once both parties have been connected together for it, counts the session as done, even when one of them joined after the end of the “Wait after the join window”. Two who joined before it ended and met count as done even when the session was shorter.",
@@ -3680,8 +3697,8 @@
         "exchange_rate_jump_percent": "A new rate further from the current one than this percent is not applied until you accept it, and the current rate stays in use.",
         "rate_limit_pricing_action": "Pricing actions per administrator within the window: turning a country on or off, an exchange rate, a discount and a user's country. Anything over the limit is refused until the window passes.",
         "notification_centre_enabled": "When off, the bell and the notifications page disappear; notifications are still sent to the phone.",
-        "move_request_answer_hours": "The least time the other party has to answer a request to move a session before it lapses. It is added to “Moving a session: when an unanswered request lapses before it (hours)”: 12 and 6 mean at least 18 hours before the session. Zero lets it be sent until the lapse. 0 to 48.",
-        "move_request_notice_hours": "A request to move a session that has no answer lapses this long before the earlier of the two times (the current and the new). To send one, “Moving a session: the least time to answer before it lapses (hours)” is added to it: 12 and 6 mean at least 18 hours before the session.",
+        "move_request_answer_hours": "The least time the other party has to answer a request to move a session before it lapses. It is added to “Moving a session: when an unanswered request lapses before it”: 12 and 6 mean at least 18 hours before the session. Zero lets it be sent until the lapse. 0 to 48.",
+        "move_request_notice_hours": "A request to move a session that has no answer lapses this long before the earlier of the two times (the current and the new). To send one, “Moving a session: the least time to answer before it lapses” is added to it: 12 and 6 mean at least 18 hours before the session.",
         "move_request_earliest_lead_hours": "When the new time is earlier than the session, it does not start before this long has passed since the request was sent.",
         "move_requests_per_week": "How many session move requests each party may send in one subscription each week; a request counts from its sending even if it is refused, and one that lapsed with no answer does not count.",
         "move_request_enabled": "When turned off, moving one session is not shown and the server refuses new requests. Requests sent before the turn-off go on.",
@@ -3726,7 +3743,8 @@
         "rate_limit_upload": "Files one user uploads within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_user_report": "Reports one user makes about others within the window. Anything over the limit is refused until the window passes.",
         "recitation_assessment_duration_minutes": "The recitation assessment session's length in minutes: 30, 45 or 60.",
-        "recitation_assessment_price_usd_cents": "The recitation assessment's fee in dollars, one amount for every recitation teacher. The student sees and pays it in the currency of their country. While it is zero no recitation programme package is published, no recitation assessment is booked and no free offer of this track can be turned on.",
+        "recitation_assessment_price_egypt_usd_cents": "The recitation assessment’s fee in dollars for a student in Egypt, for every recitation teacher. The student sees and pays it in pounds. If Egypt has a discount on the «Prices and countries» page, it is taken off this fee too. While it is zero no recitation programme package is published, no recitation assessment is booked and no free offer of this track can be turned on in any country, even if the other countries’ fee is set.",
+        "recitation_assessment_price_usd_cents": "The recitation assessment’s fee in dollars for a student in any country but Egypt, for every recitation teacher. The student sees and pays it in the currency of their country. If their country has a discount, it is taken off this fee too. While it is zero no recitation programme package is published, no recitation assessment is booked and no free offer of this track can be turned on in any country, even if Egypt’s fee is set.",
         "recitation_programme_enabled": "Lets recitation-track teachers create new packages and activate a package of theirs that is stopped.\nWhen turned off: a teacher can neither create a new recitation-track package nor activate a stopped one of theirs; the server refuses both.\nPackages active before the turn-off stay shown and can be booked, and running enrollments go on as they are.\nWhen turned on: teachers can create new packages and activate stopped ones again.",
         "session_waiting_push_minutes": "When one party has entered the session and the other has not yet, the other gets one notification that the first is waiting. These are the minutes from the session’s start before it is sent; it goes out within a minute after them.\nIt is never sent after the end of the “Wait after the join window”, nor to whoever entered and left.\nWrite 0 to turn it off.",
         "reminder_offsets_minutes": "When both parties are reminded before each session, in minutes before it starts; one value per reminder.",
@@ -3793,7 +3811,8 @@
         "admin_session_idle_minutes": "Admin idle timeout",
         "admin_session_max_hours": "Admin sign-in maximum length",
         "assessment_duration_minutes": "Ijazah programme: the assessment session's length",
-        "assessment_price_usd_cents": "Ijazah programme: the assessment's fee, in dollars",
+        "assessment_price_egypt_usd_cents": "Ijazah programme: the assessment's fee in Egypt, in dollars",
+        "assessment_price_usd_cents": "Ijazah programme: the assessment's fee outside Egypt, in dollars",
         "attendance_threshold_pct": "Attendance threshold",
         "attendance_wait_minutes": "Wait after the join window",
         "ban_restore_window_days": "Ban restore window",
@@ -3842,9 +3861,10 @@
         "programme_offer_hours": "The teacher’s offer: when it counts as late after the assessment",
         "programme_offer_limit_hours": "The teacher’s offer: the last time to send it",
         "programme_offer_quiet_days": "The teacher’s offer: days before the administration sees it with no report",
-        "programme_pay_reminder_hours": "Ijazah programme: hours before the deadline to pay the rest that the payment reminder shows",
+        "programme_pay_reminder_hours": "Ijazah programme: when the payment reminder shows before the deadline to pay the rest",
         "recitation_programme_enabled": "Recitation track: creating new packages",
-        "recitation_assessment_price_usd_cents": "Recitation programme: the assessment's fee, in dollars",
+        "recitation_assessment_price_egypt_usd_cents": "Recitation programme: the assessment's fee in Egypt, in dollars",
+        "recitation_assessment_price_usd_cents": "Recitation programme: the assessment's fee outside Egypt, in dollars",
         "recitation_assessment_duration_minutes": "Recitation programme: the assessment session's length",
         "assessment_teacher_share_percent": "The assessment: the teacher's share of a paid assessment's fee",
         "free_assessment_count_recitation": "Free assessment, recitation: free assessments per student in an offer",
@@ -3902,9 +3922,9 @@
         "exchange_rate_jump_percent": "Exchange rates: the change that waits for your approval",
         "rate_limit_pricing_action": "Pricing and country actions",
         "notification_centre_enabled": "Notifications page in the app",
-        "move_request_answer_hours": "Moving a session: the least time to answer before it lapses (hours)",
-        "move_request_notice_hours": "Moving a session: when an unanswered request lapses before it (hours)",
-        "move_request_earliest_lead_hours": "Moving a session: the least time before an earlier new time (hours)",
+        "move_request_answer_hours": "Moving a session: the least time to answer before it lapses",
+        "move_request_notice_hours": "Moving a session: when an unanswered request lapses before it",
+        "move_request_earliest_lead_hours": "Moving a session: the least time before an earlier new time",
         "move_requests_per_week": "Moving a session: requests per party a week",
         "move_request_enabled": "Moving one session",
         "postponement_enabled": "Immediate postponement without agreement",
@@ -3913,13 +3933,13 @@
         "makeup_past_horizon_days": "Days searched past the shown days",
         "weekly_times_cap_recitation": "Recitation track: most weekly times",
         "weekly_times_cap_ijazah": "Ijazah track: most weekly times",
-        "time_request_answer_hours": "Swap request answer window (hours)",
-        "time_swap_start_hours": "Hours before an accepted swap applies",
-        "next_month_cutoff_hours": "Next month: send cut-off before the last session (hours)",
+        "time_request_answer_hours": "Swap request answer window",
+        "time_swap_start_hours": "Time before an accepted swap applies",
+        "next_month_cutoff_hours": "Next month: send cut-off before the last session",
         "next_month_section_days": "Next month: days the section shows before the month ends",
         "time_request_count": "Time requests before the wait",
         "time_request_wait_days": "Wait after the last counted request (days)",
-        "time_request_grace_minutes": "Edit or withdraw without counting (minutes)",
+        "time_request_grace_minutes": "Edit or withdraw without counting",
         "rate_limit_time_request": "Protection limit: time-request actions per hour (student and teacher)",
         "rate_limit_time_request_admin": "Protection limit: administrator actions on time requests per hour",
         "rate_limit_assessment_not_held": "«Session did not take place» requests and answers limit",
@@ -4032,6 +4052,11 @@
         "label": "Slot re-release",
         "unit": "weeks"
       },
+      "search": {
+        "placeholder": "Setting name",
+        "emptyTitle": "No setting has this name",
+        "emptyText": "Try another word of the setting’s name, such as “reminder” or “pay”."
+      },
       "title": "Settings",
       "units": {
         "bytes": "{value, plural, one {# byte} other {# bytes}}",
@@ -4047,7 +4072,7 @@
       },
       "value": {
         "missing": "Not set",
-        "rateLimit": "{limit} per {window} s"
+        "rateLimit": "{limit} per {window}"
       },
       "warning": {
         "accept": "I know; save the value",
@@ -4800,7 +4825,8 @@
         "genderCorrection": "Correction of a declared gender",
         "accountDeleted": "The administration deleted the student’s account at their request",
         "assessmentRefundRequest": "Assessment fee refund request",
-        "noFreeMakeupTime": "No make-up time is free"
+        "noFreeMakeupTime": "No make-up time is free",
+        "rulingAfterClose": "A session ruled as not counted after the case of the end was closed"
       },
       "caseStatus": {
         "open": "Open",
@@ -4998,10 +5024,10 @@
           "count": "Free assessments per student: {value}",
           "every": "Days between two free assessments of a student: {value}",
           "cap": "Free bookings a day on the platform: {value}",
-          "fee": "This track's assessment fee: {value}",
+          "fee": "This track's assessment fee: {egypt} in Egypt, {abroad} in the other countries",
           "notRead": "The settings could not be read now; their values at the turn-on apply."
         },
-        "feeUnset": "This track's assessment fee is 0, so the turn-on will be refused. Set it on the settings page first.",
+        "feeUnset": "This track's assessment fee is 0 in Egypt or in the other countries, so the turn-on will be refused. Set both on the settings page first.",
         "turnOn": {
           "title": "Turn on the free offer: {track}",
           "lede": "Choose the offer's period, and its end date if you want one. The period does not change after the turn-on except by turning the offer off and on again.",
@@ -5033,7 +5059,7 @@
       },
       "refused": {
         "open": "This track already has an offer on. Nothing changed.",
-        "feeUnset": "This track's assessment fee is 0. Set it in the settings first. Nothing changed.",
+        "feeUnset": "This track's assessment fee is 0 in Egypt or in the other countries. Set both in the settings first. Nothing changed.",
         "notOpen": "This track has no offer on. Nothing changed.",
         "endsOnPast": "The end date must be today or later. Nothing changed."
       }

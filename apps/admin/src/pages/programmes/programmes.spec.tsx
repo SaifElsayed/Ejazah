@@ -177,6 +177,14 @@ describe('the programmes queue (FR-727)', () => {
             assessmentDisputed: true,
           }),
         }),
+        rowOf('no_offer', {
+          enrollmentId: '0193a6f0-0000-7000-8000-0000000000ea',
+          student: { displayName: 'ليلى حسن' },
+          request: requestOf('no_offer', {
+            requestId: '0193a6f0-0000-7000-8000-0000000000fa',
+            assessmentUnderReview: true,
+          }),
+        }),
       ],
     });
     await inBothLocales(
@@ -198,6 +206,11 @@ describe('the programmes queue (FR-727)', () => {
         const disputed = await rowNamed('سعاد كمال');
         expect(disputed.getByText(t('admin.programme.row.assessmentDisputed'))).toBeTruthy();
         expect(disputed.queryByText(t('admin.programme.row.assessmentNotHeld'))).toBeNull();
+        expect(disputed.queryByText(t('admin.programme.row.assessmentUnderReview'))).toBeNull();
+        // PR #188's fourth review, Minor 1: in the review queue, its own too.
+        const reviewed = await rowNamed('ليلى حسن');
+        expect(reviewed.getByText(t('admin.programme.row.assessmentUnderReview'))).toBeTruthy();
+        expect(reviewed.queryByText(t('admin.programme.row.assessmentDisputed'))).toBeNull();
       },
     );
   });

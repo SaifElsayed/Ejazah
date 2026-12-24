@@ -53,7 +53,9 @@ function serviceFor(country: PricingCountryAnswer) {
   const standIn = pricingStandIn({ country });
   const settings: Record<string, number> = {
     discovery_page_size: 20,
+    assessment_price_egypt_usd_cents: 300,
     assessment_price_usd_cents: 300,
+    recitation_assessment_price_egypt_usd_cents: 400,
     recitation_assessment_price_usd_cents: 400,
     assessment_teacher_share_percent: 70,
   };

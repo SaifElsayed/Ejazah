@@ -50,6 +50,8 @@ export const REASON: Readonly<Record<Reason, MessageKey>> = {
   assessment_refund_request: 'admin.cases.reason.assessmentRefundRequest',
   // 004:T091 (R3; the owner's B2 (a) of 2026-12-14): a Teacher-No-Show with no free make-up time.
   no_free_makeup_time: 'admin.cases.reason.noFreeMakeupTime',
+  // 006:T084 (SRS DEC-203): a ruling after the end's case was closed added to the refund.
+  ruling_after_close: 'admin.cases.reason.rulingAfterClose',
 };
 
 /** What a row is: its reason's words, or a complaint by its kind (it has no reason). */

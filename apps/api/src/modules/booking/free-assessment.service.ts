@@ -76,7 +76,7 @@ import {
   ijazahHalfReleasePercent,
 } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { assessmentFeeOf, readSlot } from '../catalog/index.js';
+import { assessmentFeesOf, readSlot } from '../catalog/index.js';
 import { accountCreatedAt } from '../identity/index.js';
 import type { PayableCountries } from '../pricing/index.js';
 import type { PayableProgrammeOrderOf } from './checkout-holds.service.js';
@@ -274,9 +274,9 @@ async function ratesInForce(
   };
 }
 
-/** Whether the track's assessment is priced: its fee above 0 (Q-12 (a)), read at each call. */
+/** Whether the track's assessment is priced: its fees set (Q-12 (a)), read at each call. */
 async function pricedOf(settings: SettingsReader, track: PackageTrack): Promise<boolean> {
-  return (await assessmentFeeOf(settings, track)) > 0;
+  return (await assessmentFeesOf(settings, track)) !== null;
 }
 
 /** Whether `error` is one of the database's refusals of an overlapping session. */

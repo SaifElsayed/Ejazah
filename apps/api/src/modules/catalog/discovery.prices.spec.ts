@@ -67,16 +67,21 @@ function world({
   discounts = [],
   rates,
   fees = { ijazah_track: 300, recitation: 400 },
+  egypt = fees,
 }: {
   readonly country: PricingCountryAnswer;
   readonly discounts?: readonly CountryDiscountInForce[];
   readonly rates?: ReadonlyMap<Currency, RateE8>;
   readonly fees?: { readonly ijazah_track: number; readonly recitation: number };
+  /** Egypt's own fees (006:T085), the same unless given. */
+  readonly egypt?: { readonly ijazah_track: number; readonly recitation: number };
 }) {
   const standIn = pricingStandIn({ country, discounts, ...(rates === undefined ? {} : { rates }) });
   const settings: Record<string, number> = {
     discovery_page_size: 20,
+    assessment_price_egypt_usd_cents: egypt.ijazah_track,
     assessment_price_usd_cents: fees.ijazah_track,
+    recitation_assessment_price_egypt_usd_cents: egypt.recitation,
     recitation_assessment_price_usd_cents: fees.recitation,
     assessment_teacher_share_percent: 70,
   };
@@ -184,14 +189,56 @@ describe('the student’s prices on discovery (006:T059)', () => {
     });
   });
 
-  it('hides a programme package whose own track’s fee is unset, and only that one', async () => {
-    const { service } = world({
-      country: payable('SA', 'SAR'),
-      fees: { ijazah_track: 0, recitation: 400 },
-    });
-    const { cards } = await service.browse(TX, MALE, {}, STUDENT);
-    expect(cards.map(({ teacherId }) => teacherId)).toEqual([CHEAP]);
-  });
+  // 006:T085 (SRS DEC-204): $4 in Egypt and $10 elsewhere for the recitation assessment.
+  it.each([
+    ['Egypt', payable('EG', 'EGP'), [], { price: { currency: 'EGP', amount_minor: 20_000 } }],
+    [
+      'Egypt under its 50 %',
+      payable('EG', 'EGP'),
+      [discountStandIn('EG', 50)],
+      { price: { currency: 'EGP', amount_minor: 10_000 } },
+    ],
+    ['Saudi Arabia', payable('SA', 'SAR'), [], { price: { currency: 'SAR', amount_minor: 3_800 } }],
+    [
+      'Egypt while it is off',
+      { payable: false, cause: 'country_off', country: 'EG', currency: 'EGP' },
+      [],
+      { price_usd_cents: 400 },
+    ],
+    [
+      'no known country',
+      { payable: false, cause: 'country_unknown', country: null, currency: null },
+      [],
+      { price_usd_cents: 1_000 },
+    ],
+  ] as const)(
+    'prices the assessment at the country’s own fee: %s',
+    async (_name, country, discounts, price) => {
+      const fees = { ijazah_track: 1_000, recitation: 1_000 };
+      const egypt = { ijazah_track: 300, recitation: 400 };
+      const { pkg } = await profileOf({ country, discounts, fees, egypt });
+      expect(pkg.assessmentPrice).toEqual(price);
+    },
+  );
+
+  it.each([
+    ['both', 0, 0],
+    ['Egypt’s alone', 0, 300],
+    ['the other countries’ alone', 300, 0],
+  ] as const)(
+    'hides a programme package whose own track’s fee is unset, and only that one (%s), in every country',
+    async (_name, inEgypt, abroad) => {
+      for (const country of [payable('SA', 'SAR'), payable('EG', 'EGP')]) {
+        const { service } = world({
+          country,
+          fees: { ijazah_track: abroad, recitation: 400 },
+          egypt: { ijazah_track: inEgypt, recitation: 400 },
+        });
+        const { cards } = await service.browse(TX, MALE, {}, STUDENT);
+        expect(cards.map(({ teacherId }) => teacherId)).toEqual([CHEAP]);
+      }
+    },
+  );
 
   it('gives one order and one cheapest package in every country', async () => {
     const cardsOf = async (country: PricingCountryAnswer) =>

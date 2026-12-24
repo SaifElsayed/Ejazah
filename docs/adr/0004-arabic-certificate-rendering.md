@@ -8,6 +8,10 @@ source is `apps/api/src/modules/certification/template/certificate-words.ts`. Th
 printed. An English certificate stored before T038 still prints its line «Generations in the chain: N». D1, D2 and D3 stand
 as decided below.
 
+**Amended 2026-12-24 (SRS DEC-205, `specs/005-certification/tasks.md` T055).** The header's emblem is the app's logo, an SVG
+beside the template, in place of the star; the red line under the chain gives the number of the generations between the
+grantor and the Prophet ﷺ, neither of them counted, under a word that is not «men».
+
 ## Context
 
 A Mode A ijazah is a PDF the platform generates from a standard template (SRS

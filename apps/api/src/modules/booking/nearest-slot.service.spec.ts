@@ -179,8 +179,10 @@ describe('createNearestSlots and the programme (006:T004)', () => {
     const stored: Record<string, unknown> = {
       first_session_lead_hours: LEAD,
       programme_enabled: programme.enabled,
+      assessment_price_egypt_usd_cents: programme.fee,
       assessment_price_usd_cents: programme.fee,
       assessment_duration_minutes: 45,
+      recitation_assessment_price_egypt_usd_cents: programme.recitation ?? 0,
       recitation_assessment_price_usd_cents: programme.recitation ?? 0,
       recitation_assessment_duration_minutes: 30,
     };

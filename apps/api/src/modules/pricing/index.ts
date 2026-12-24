@@ -37,13 +37,14 @@ export {
 export { discountsAdminRouter } from './discounts-admin.router.js';
 
 // What the module answers to the others, named once (006:T055 to T058).
-export type {
-  CountryClaim,
-  CountryDiscountInForce,
-  CountryDiscountsPort,
-  PricingCountryAnswer,
-  PricingCountryPort,
-  RatesInForcePort,
+export {
+  type CountryClaim,
+  type CountryDiscountInForce,
+  type CountryDiscountsPort,
+  EGYPT,
+  type PricingCountryAnswer,
+  type PricingCountryPort,
+  type RatesInForcePort,
 } from './pricing.ports.js';
 // 006:T060: the frozen quotes, and what is read off one.
 export { offerQuotesOf, quoteOf } from './quotes.repository.js';

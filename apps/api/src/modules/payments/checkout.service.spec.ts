@@ -115,6 +115,7 @@ const settings: SettingsReader = {
         ijazah_half_release_percent: 25,
         // 006:T005: the programme on, its assessment 30 minutes at 200 EGP.
         programme_enabled: 1,
+        assessment_price_egypt_usd_cents: 400,
         assessment_price_usd_cents: 400,
         assessment_duration_minutes: 30,
         // 006:T016: the early-renewal days, the seed's.
@@ -621,7 +622,10 @@ function setUp(world: World = {}) {
         if (key === 'assessment_teacher_share_percent' && world.assessmentPercent !== undefined) {
           return Promise.resolve(schema.parse(world.assessmentPercent));
         }
-        if (key === 'assessment_price_usd_cents' && world.assessmentFee !== undefined) {
+        if (
+          /^assessment_price_(egypt_)?usd_cents$/.test(key) &&
+          world.assessmentFee !== undefined
+        ) {
           return Promise.resolve(schema.parse(world.assessmentFee));
         }
         if (key === 'programme_enabled' && world.programmeEnabled !== undefined) {
@@ -1367,7 +1371,7 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
       {
         open: true,
         assessmentPrice_piasters: 20_000,
-        assessmentPrice_usd_cents: 400,
+        assessmentFees: { egypt_usd_cents: 400, abroad_usd_cents: 400 },
         assessmentDurationMinutes: 30,
       },
     ]);

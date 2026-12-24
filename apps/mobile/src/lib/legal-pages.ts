@@ -7,7 +7,9 @@
 // route (R1 T205's landing, drawn in place of every route) opens the tab itself (`useOpenLegalPage`).
 //
 // 002:T267 (the owner, 2026-12-23): on the public site's address (`EXPO_PUBLIC_WEB_URL`), not the
-// API's; a build that names no site opens the API's, where the same pages answer.
+// API's; a build that names no site opens the API's, where the same pages answer. 002:T290 (the owner,
+// 2026-12-24): `&from=app` says that the app asks, and the policy then shows the support phone, which the
+// site's own link to it does not.
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -28,7 +30,7 @@ function siteOrigin(): string {
 
 /** The server's page, in `locale` and painted in `scheme`. */
 export function legalPageUrl(page: LegalPage, locale: Locale, scheme: ColorScheme): string {
-  return `${siteOrigin()}/${page}?lang=${locale}&theme=${scheme}`;
+  return `${siteOrigin()}/${page}?lang=${locale}&theme=${scheme}&from=app`;
 }
 
 /**

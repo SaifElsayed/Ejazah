@@ -3218,6 +3218,47 @@
       "text": "Check the number as printed on the certificate, or scan the QR code again.",
       "title": "No ijazah has this number"
     },
+    "site": {
+      "brand": "Ijazah",
+      "contact": {
+        "address": "Address",
+        "email": "Email",
+        "phone": "Phone",
+        "place": "Giza, Egypt",
+        "title": "Contact us"
+      },
+      "hero": {
+        "get": "Get the app",
+        "line1": "Earn your ijazah",
+        "line2": "in the Holy Quran",
+        "line3": "with a connected chain",
+        "store": "Get the app on Google Play",
+        "text": "Recite the Quran to your teacher in live one-to-one sessions, on the ijazah track or the memorisation track. Men learn with a Shaykh, women with a Muallimah."
+      },
+      "nav": {
+        "deleteAccount": "Delete account",
+        "label": "Parts of the page",
+        "privacy": "Privacy policy",
+        "refund": "Cancellation and refunds",
+        "terms": "Terms and Conditions",
+        "tracks": "The tracks"
+      },
+      "start": "Start with an assessment",
+      "tracks": {
+        "ijazah": {
+          "picture": "An example of an ijazah certificate in the Holy Quran with its chain",
+          "text": "You recite the whole Quran to a teacher who holds an ijazah, who then requests yours with their chain.",
+          "title": "Ijazah track"
+        },
+        "recitation": {
+          "picture": "A page of the Mushaf: surahs al-Ikhlas, al-Falaq and an-Nas",
+          "text": "You memorise the Quran and recite it to your teacher at your weekly times.",
+          "title": "Memorisation track"
+        },
+        "text": "Sessions of 30, 45 or 60 minutes, starting with an assessment.",
+        "title": "Choose your track"
+      }
+    },
     "verify": {
       "brandSuffix": "· Ijazah verification",
       "chain": "Chain of transmission",

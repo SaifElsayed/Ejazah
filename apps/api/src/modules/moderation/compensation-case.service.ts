@@ -100,6 +100,10 @@ export const COMPENSATION_REASONS = [
   // 115), 004:T112 (SRS DEC-195): a remedy with no free make-up time at all, whatever owed it, handed
   // over at its offer for the administrator; never a covering reason.
   'no_free_makeup_time',
+  // 006:T084 of specs/006-programme (SRS DEC-203; ERD changelog row 142): a ruling after the case of the
+  // enrollment's end was closed says that a lesson counted as taken was not, so the end owes the student
+  // more than was refunded; the administrator refunds the rest by hand. Never a covering reason.
+  'ruling_after_close',
 ] as const;
 
 /**
