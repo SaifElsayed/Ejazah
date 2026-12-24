@@ -252,6 +252,8 @@ function FlagRecord({ flag }: { readonly flag: GenderFlagDetail }) {
             ...direction,
             t('admin.dialogs.confirm.genderCorrect.effects.enrollments'),
             t('admin.dialogs.confirm.genderCorrect.effects.cases'),
+            // 002:T287: no notice is sent of it.
+            t('admin.dialogs.confirm.genderCorrect.effects.notified'),
           ]}
           reasonLabel={t('admin.dialogs.confirm.genderCorrect.reasonLabel')}
           confirm={t('admin.dialogs.confirm.genderCorrect.confirm')}

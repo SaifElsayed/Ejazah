@@ -2,6 +2,9 @@
 // badge: beside each other while both fit, and what does not fit takes a line of its own. Neither is
 // ever squeezed to a column of letters or pushed off the screen. Rows draw their line through this,
 // never with a `space-between` of their own.
+//
+// 002:T287: the start takes the room the end leaves. A box as wide as its own text has nothing to spare,
+// and Android, laying the row out again on a later opening, broke «كل الحلقات» after its first word.
 import { View, type ViewStyle } from 'react-native';
 
 import { space } from './style';
@@ -12,7 +15,8 @@ export interface BesideProps {
   /** What stands at the line's end; nothing draws the start alone. */
   readonly end?: Content;
   /**
-   * How the two share a line that holds both: `words` (the default), each as wide as its text;
+   * How the two share a line that holds both: `words` (the default), the start at least as wide as its
+   * text and the end as wide as its own;
    * `fill`, the start takes the room `end` leaves and wraps in it, for a button, a switch or a badge
    * at the end of a row.
    */
@@ -25,7 +29,7 @@ export interface BesideProps {
 const FILL_LEAST = '45%';
 
 const starts: Readonly<Record<NonNullable<BesideProps['share']>, ViewStyle>> = {
-  words: { maxWidth: '100%' },
+  words: { flexGrow: 1, maxWidth: '100%' },
   fill: { flexGrow: 1, flexShrink: 0, flexBasis: FILL_LEAST, minWidth: 0, maxWidth: '100%' },
 };
 

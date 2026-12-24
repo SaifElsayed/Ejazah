@@ -344,6 +344,9 @@ describe('the flagged person and the direction (005:T041)', () => {
       const dialog = within(await screen.findByRole('dialog'));
       expect(dialog.getByRole('heading', { level: 2, name: title })).toBeTruthy();
       expect(dialog.getByText(direction)).toBeTruthy();
+      // 002:T287: a correction sends no notice, and its dialog says so.
+      const silent = dialog.queryByText(ar('admin.dialogs.confirm.genderCorrect.effects.notified'));
+      expect(silent !== null).toBe(button === correct);
       fireEvent.click(
         dialog.getByRole('button', { name: ar('admin.dialogs.confirm.common.cancel') }),
       );

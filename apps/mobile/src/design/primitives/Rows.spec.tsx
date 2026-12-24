@@ -14,7 +14,7 @@ import {
   styleOf,
   unmarked,
 } from './__tests__/harness';
-import { DropRow, FoldRow, Stepper, UploadRow } from './index';
+import { Beside, DropRow, FoldRow, Stepper, Text, UploadRow } from './index';
 
 type Rendered = Parameters<typeof nodesOf>[0];
 
@@ -23,6 +23,29 @@ const turned = (rendered: Rendered) =>
   nodesOf(rendered).some((node) =>
     JSON.stringify(styleOf(node)['transform'] ?? []).includes('"rotate":"180deg"'),
   );
+
+// 002:T287: as wide as its text alone, the start's box had no room to spare, and Android broke «كل الحلقات»
+// after its first word as the row was laid out again.
+describe('Beside, two things on one line', () => {
+  it.each(['words', 'fill'] as const)(
+    'gives the start the room the end leaves, and neither more than the line (%s)',
+    async (share) => {
+      await inBothDirections(
+        () => (
+          <Beside share={share} end={<Text>5</Text>}>
+            <Text>كل الحلقات</Text>
+          </Beside>
+        ),
+        (rendered) => {
+          const boxes = nodesOf(rendered)
+            .map((node) => styleOf(node))
+            .filter((style) => style['maxWidth'] === '100%');
+          expect(boxes.map((style) => style['flexGrow'])).toEqual([1, undefined]);
+        },
+      );
+    },
+  );
+});
 
 describe('FoldRow (fold)', () => {
   it('is a muted row with its count and a chevron that turns when open', async () => {
