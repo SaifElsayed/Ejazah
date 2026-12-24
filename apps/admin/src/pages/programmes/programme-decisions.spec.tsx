@@ -343,8 +343,13 @@ describe('the assessment not held (FR-ADMIN-20 (c); Q-8 (b))', () => {
   it('says the fee is unreleased and the student’s, and offers a case for the student, in both languages', async () => {
     await inBothLocales(
       () => ({
-        view: openPage(withItem('no_offer', { assessmentHeld: false }, { state: 'awaiting_offer' }))
-          .view,
+        view: openPage(
+          withItem(
+            'no_offer',
+            { assessmentHeld: false, feeOnClose: 'returns' },
+            { state: 'awaiting_offer' },
+          ),
+        ).view,
       }),
       async (t) => {
         fireEvent.click(
@@ -368,7 +373,11 @@ describe('the assessment not held (FR-ADMIN-20 (c); Q-8 (b))', () => {
   });
 
   it('opens the compensation case dialog with the enrollment and the student, the party locked', async () => {
-    const api = withItem('no_offer', { assessmentHeld: false }, { state: 'awaiting_offer' });
+    const api = withItem(
+      'no_offer',
+      { assessmentHeld: false, feeOnClose: 'returns' },
+      { state: 'awaiting_offer' },
+    );
     api.cases.openManual.mutate.mockResolvedValue({
       caseId: '0193a6f0-0000-7000-8000-0000000000a9',
       enrollmentId: E1,
@@ -400,7 +409,11 @@ describe('the assessment not held (FR-ADMIN-20 (c); Q-8 (b))', () => {
   });
 
   it('opens no case on approve: the refusal is decided and nothing else is sent or shown', async () => {
-    const api = withItem('no_offer', { assessmentHeld: false }, { state: 'awaiting_offer' });
+    const api = withItem(
+      'no_offer',
+      { assessmentHeld: false, feeOnClose: 'returns' },
+      { state: 'awaiting_offer' },
+    );
     api.programmes.decide.mutate.mockResolvedValue({ status: 'approved' });
     const panel = await openItem(api, 'no_offer');
     const box = await press(panel, 'admin.programme.decision.noOffer.approve');
@@ -441,7 +454,11 @@ describe('the assessment not held (FR-ADMIN-20 (c); Q-8 (b))', () => {
   // assessment's order through the monitor's `usePaidAmountText` (`payments.get`); the name and the
   // link when that read fails.
   it('names the fee’s amount from its order, the student’s, with the link, in both languages', async () => {
-    const api = withItem('no_offer', { assessmentHeld: false }, { state: 'awaiting_offer' });
+    const api = withItem(
+      'no_offer',
+      { assessmentHeld: false, feeOnClose: 'returns' },
+      { state: 'awaiting_offer' },
+    );
     await inBothLocales(
       () => ({ view: openPage(api, `/programmes?programme=${E1}`).view }),
       async (t) => {
@@ -462,7 +479,11 @@ describe('the assessment not held (FR-ADMIN-20 (c); Q-8 (b))', () => {
   });
 
   it('keeps the fee’s name and its link when its order cannot be read', async () => {
-    const api = withItem('no_offer', { assessmentHeld: false }, { state: 'awaiting_offer' });
+    const api = withItem(
+      'no_offer',
+      { assessmentHeld: false, feeOnClose: 'returns' },
+      { state: 'awaiting_offer' },
+    );
     paid.text.mockReturnValue(undefined);
     openPage(api, `/programmes?programme=${E1}`);
     const panel = within(
@@ -488,7 +509,11 @@ describe('the assessment not held (FR-ADMIN-20 (c); Q-8 (b))', () => {
   ] as const)('says that the fee’s amount %s, in both languages', async (_case, failed, words) => {
     paid.text.mockReturnValue(undefined);
     paid.failed = failed;
-    const api = withItem('no_offer', { assessmentHeld: false }, { state: 'awaiting_offer' });
+    const api = withItem(
+      'no_offer',
+      { assessmentHeld: false, feeOnClose: 'returns' },
+      { state: 'awaiting_offer' },
+    );
     await inBothLocales(
       () => ({ view: openPage(api, `/programmes?programme=${E1}`).view }),
       async (t) => {
@@ -531,6 +556,7 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
     'held',
     'returns',
     'askedBack',
+    'awaitsRuling',
     'missed',
     'carried',
     'free',
@@ -624,10 +650,31 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
     ).toHaveLength(2);
   });
 
+  // The second review of PR #187, 3: the older paragraph said the opposite beside the close's own line.
+  it.each([
+    ['returns', true],
+    ['asked_back', false],
+    ['awaits_ruling', false],
+  ] as const)(
+    'an open item whose close answers «%s»: the paragraph and the case’s button, %s',
+    async (feeOnClose, shown) => {
+      const panel = await openItem(
+        withItem('no_offer', { assessmentHeld: false, feeOnClose }, { state: 'awaiting_offer' }),
+        'no_offer',
+      );
+      await panel.findByText(ar('admin.programme.compensation.notHeld'));
+      expect(panel.queryByText(ar('admin.programme.compensation.feeIsStudents')) !== null).toBe(
+        shown,
+      );
+      expect(caseButton(panel) !== null).toBe(shown);
+    },
+  );
+
   it.each([
     ['no_offer', 'returns', { assessmentHeld: true, feeOnClose: 'returns' }, {}],
     ['no_offer', 'returns', { assessmentHeld: false, feeOnClose: 'returns' }, {}],
     ['no_offer', 'askedBack', { assessmentHeld: false, feeOnClose: 'asked_back' }, {}],
+    ['no_offer', 'awaitsRuling', { assessmentHeld: false, feeOnClose: 'awaits_ruling' }, {}],
     ['no_offer', 'missed', { assessmentHeld: true, feeOnClose: 'kept' }, {}],
     [
       'no_offer',
@@ -746,6 +793,7 @@ describe('a decision refused', () => {
     ['offer_sent', 'admin.programme.decide.refused.offerSent'],
     ['reason_required', 'admin.programme.decide.refused.reasonRequired'],
     ['makeup_pending', 'admin.programme.decide.refused.makeupPending'],
+    ['dispute_open', 'admin.programme.decide.refused.disputeOpen'],
     ['sessions_pending', 'admin.programme.decide.refused.sessionsPending'],
     ['charge_answered', 'admin.programme.decide.refused.chargeAnswered'],
   ] as const)('says %s in its own words', async (cause, words) => {

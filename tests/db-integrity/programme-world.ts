@@ -469,6 +469,7 @@ export async function programmeWorld() {
       monthOrders: programmeMonthOrdersOf,
       ordersOf: enrollmentOrdersOf,
       feeStands: assessmentFeeStandsOf,
+      feeKept: assessmentFeeKeptOf,
       assessmentReleased: async (tx, enrollmentId) =>
         (await releasesOf(tx, [enrollmentId])).some(({ milestone }) => milestone === 'assessment'),
     },

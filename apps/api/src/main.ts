@@ -342,6 +342,8 @@ const enrollmentSide = booking.createEnrollmentSide({
     paidAdditions: payments.paidAdditionsOf,
     log,
   },
+  // 006:T079 (SRS DEC-183): a ruling opens no case for a fee already refunded whole.
+  feeStands: payments.assessmentFeeStandsOf,
 });
 // T003 of specs/005-certification: the teacher's signature, one service for `POST /uploads/signature`
 // and `teacher.signature.get` (R-411).
@@ -874,6 +876,7 @@ const adminServices = {
         monthOrders: payments.programmeMonthOrdersOf,
         ordersOf: payments.enrollmentOrdersOf,
         feeStands: payments.assessmentFeeStandsOf,
+        feeKept: payments.assessmentFeeKeptOf,
         assessmentReleased: async (tx, enrollmentId) =>
           (await payments.releasesOf(tx, [enrollmentId])).some(
             ({ milestone }) => milestone === 'assessment',

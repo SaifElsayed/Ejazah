@@ -270,6 +270,26 @@ describe.skipIf(!requested)('006:T080: the fee of an assessment he did not go on
     expect(asked()).toEqual([50_000, 'EGP']);
   });
 
+  // The second review of PR #187, 2: the teacher's form and the panel read what the offer will take off.
+  it('the form’s share and both of the panel’s pages say it only while it stands, and «taken off» once offered', async () => {
+    const pageOf = (id: string) =>
+      world.database.$transaction((tx) => world.adminReads.get(tx, id));
+    const share = async (one: One) => (await readBy(one, 'teacher')).offerTerms?.expectedShares;
+    const first = await lapsed();
+    const one = await again(first);
+    expect(await share(one)).toMatchObject({ assessmentPaid_piasters: 5_250 });
+    expect(await pageOf(one.id)).toMatchObject({ feeFromEnrollmentId: first.id, offer: null });
+    expect(await pageOf(first.id)).not.toHaveProperty('feeTakenByEnrollmentId');
+    await feeRefunded(first);
+    expect(await share(one)).toMatchObject({ assessmentPaid_piasters: 0 });
+    expect(await pageOf(one.id)).not.toHaveProperty('feeFromEnrollmentId');
+    expect(await pageOf(first.id)).not.toHaveProperty('feeTakenByEnrollmentId');
+    // What the form showed is what the offer answers: four of 45 minutes, nothing taken off.
+    const { session45_piasters = 0 } = (await share(one)) ?? {};
+    expect((await offer(one, 4)).expectedShare_piasters).toBe(4 * session45_piasters);
+    expect(await pageOf(one.id)).not.toHaveProperty('feeFromEnrollmentId');
+  });
+
   // The review of PR #187, 2.
   it('refunded after the booking and before the offer, it comes off that offer no more', async () => {
     const first = await lapsed();

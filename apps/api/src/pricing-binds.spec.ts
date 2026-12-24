@@ -99,6 +99,18 @@ describe('the assessment’s fee under review reaches the student’s page (006:
   });
 });
 
+// 006:T079 and T080 (the second review of PR #187): the panel's page and the ruling ask payments as the
+// offer and the decision do.
+describe('the assessment’s fee is asked of payments wherever it is said (006:T079, T080)', () => {
+  it('main.ts binds both answers', () => {
+    const [side] = callsOf('main.ts', 'booking.createEnrollmentSide');
+    expect(side?.get('feeStands')).toBe('payments.assessmentFeeStandsOf');
+    const [reads] = callsOf('main.ts', 'booking.createProgrammeAdminReads');
+    expect(reads?.get('payments')).toContain('feeStands: payments.assessmentFeeStandsOf');
+    expect(reads?.get('payments')).toContain('feeKept: payments.assessmentFeeKeptOf');
+  });
+});
+
 describe('the checkout prices in the hold’s country and settles an order of 0 (006:T059, T061)', () => {
   it('main.ts binds both', () => {
     const [call] = callsOf('main.ts', 'payments.createCheckoutServices');

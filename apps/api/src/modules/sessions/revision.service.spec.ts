@@ -180,6 +180,11 @@ function world({
       lockEnrollments: async (_tx, ids) => {
         journal.push(`lock enrollments ${ids.join(',')}`);
       },
+      // 006:T079: booking's half, asked once the outcome is written.
+      openFeeCaseAfterRuling: async (_tx, id) => {
+        journal.push(`fee case ${id}`);
+        return true;
+      },
       enrollmentFor: async () =>
         ({ status: enrollmentStatus }) as Awaited<
           ReturnType<Parameters<typeof createRevisions>[0]['enrollments']['enrollmentFor']>
@@ -724,5 +729,26 @@ describe('a revision or a correction owing again after a ruling’s lapse (PR #1
     const corrected = world({ status: 'teacher_no_show', disputes: [], remedy });
     await corrected.service.correctOutcome(tx, ADMIN, CORRECT);
     expect(moves(corrected.journal)).toEqual([`hold ${REMEDY}`]);
+  });
+});
+
+// 006:T079 (SRS DEC-183): a missed assessment said not missed after all may owe its fee; booking decides.
+describe('the assessment’s fee after a revision or a correction (006:T079)', () => {
+  const feeLines = (journal: readonly string[]) =>
+    journal.filter((line) => line.startsWith('fee case'));
+
+  it('asks booking once where the outcome moves off the student’s absence', async () => {
+    const revised = world({ status: 'student_no_show' });
+    await revised.service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'done' });
+    expect(feeLines(revised.journal)).toEqual([`fee case ${ENROLLMENT}`]);
+    const corrected = world({ status: 'student_no_show', disputes: [] });
+    await corrected.service.correctOutcome(tx, ADMIN, { ...CORRECT, outcome: 'teacher_no_show' });
+    expect(feeLines(corrected.journal)).toEqual([`fee case ${ENROLLMENT}`]);
+  });
+
+  it('asks nothing where the absence is new', async () => {
+    const { service, journal } = world({ status: 'done' });
+    await service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'student_no_show' });
+    expect(feeLines(journal)).toEqual([]);
   });
 });

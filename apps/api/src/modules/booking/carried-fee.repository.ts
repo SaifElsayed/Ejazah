@@ -56,13 +56,16 @@ export async function unusedFeesOf(
   return rows.map(({ enrollmentId }) => enrollmentId);
 }
 
-/** The programme that has taken `enrollmentId`'s assessment's fee, or null; the administration's read. */
+/**
+ * The programme whose offer took `enrollmentId`'s assessment's fee off its price, or null; the
+ * administration's read. One still awaiting its offer has taken nothing off yet.
+ */
 export async function feeTakenByOf(
   tx: Pick<Transaction, 'programme'>,
   enrollmentId: string,
 ): Promise<string | null> {
   const row = await tx.programme.findFirst({
-    where: { feeFromEnrollmentId: enrollmentId, ...TAKES },
+    where: { feeFromEnrollmentId: enrollmentId, state: { not: 'awaiting_offer' }, ...TAKES },
     select: { enrollmentId: true },
   });
   return row?.enrollmentId ?? null;

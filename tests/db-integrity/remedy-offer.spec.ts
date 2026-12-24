@@ -54,6 +54,7 @@ import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fi
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
 import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
+import { addSeconds } from '../../packages/time/src/index.js';
 import {
   CAIRO,
   confirmationWorld,

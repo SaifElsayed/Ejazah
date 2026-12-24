@@ -831,6 +831,18 @@ export async function programmeFactsOf(
       };
 }
 
+/** 006:T079: whether the administration closed the enrollment's request because no offer came. */
+export async function closedForNoOffer(
+  tx: Pick<Transaction, 'enrollment'>,
+  enrollmentId: string,
+): Promise<boolean> {
+  const row = await tx.enrollment.findFirst({
+    where: { id: enrollmentId, status: 'cancelled', cancellationReason: 'assessment_refused' },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 /**
  * The derived offer's deadline written while the programme awaits its offer (Q-3 (a) amended: the
  * column holds the last derived value); nothing once it has moved on. 006:T079: with the instant after

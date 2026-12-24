@@ -16,6 +16,7 @@ import {
   createAssessmentEnds,
   closeProgrammes,
   feeOnCloseOf,
+  openFeeCaseAfterRuling,
   noTimeCancelOpensAtFor,
   noTimeCancelRefusalOf,
   offerWindowClosesAtOf,
@@ -264,17 +265,46 @@ describe('the assessment’s fee as a request with no offer is closed (006:T079)
     [
       'under dispute, recorded as the student absent',
       [session('disputed', { outcomeUnderDispute: 'student_no_show' })],
-      'kept',
+      'awaits_ruling',
     ],
     [
       'under dispute, recorded as held',
       [session('disputed', { outcomeUnderDispute: 'done' })],
-      'returns',
+      'awaits_ruling',
     ],
-    ['under dispute before its evaluation', [session('disputed')], 'returns'],
+    ['under dispute before its evaluation', [session('disputed')], 'awaits_ruling'],
   ] as const)('%s: %s', async (_name, chain, fee) => {
     expect(await feeOnClose(chain)).toBe(fee);
   });
+
+  it.each([
+    ['closed for want of an offer, the fee owed back', true, 'returns', true],
+    ['the fee still kept', true, 'kept', false],
+    ['a case already open on it', true, 'asked_back', false],
+    ['none paid, or refunded whole', true, null, false],
+    ['still running, or closed otherwise', false, 'returns', false],
+  ] as const)(
+    'after a ruling that the student did not miss it, %s: the case opens, %s',
+    async (_name, closed, fee, opens) => {
+      const opened: string[] = [];
+      const lines: unknown[] = [];
+      const answer = await openFeeCaseAfterRuling(tx, PROGRAMME, {
+        log: { info: (fields) => lines.push(fields) },
+        store: {
+          closedForNoOffer: async () => closed,
+          programmeFactsOf: async () => ({ assessmentKind: 'paid' }) as never,
+          feeOnClose: async () => fee,
+          openCase: async (_tx, enrollmentId, reason) => {
+            opened.push(`${enrollmentId} ${reason}`);
+            return { caseId: OTHER_PROGRAMME, opened: true };
+          },
+        },
+      });
+      expect(answer).toBe(opens);
+      expect(opened).toEqual(opens ? [`${PROGRAMME} assessment_refund_request`] : []);
+      expect(lines).toHaveLength(opens ? 1 : 0);
+    },
+  );
 
   it('nothing to give back where none was paid, or all of it was refunded', async () => {
     expect(await feeOnClose([session('done')], { assessmentKind: 'free' })).toBeNull();

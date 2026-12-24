@@ -199,6 +199,11 @@ function world({
       lockEnrollments: async (_tx, ids) => {
         journal.push(`lock enrollments ${ids.join(',')}`);
       },
+      // 006:T079: booking's half, asked once the outcome is written.
+      openFeeCaseAfterRuling: async (_tx, id) => {
+        journal.push(`fee case ${id}`);
+        return true;
+      },
       enrollmentPage: async (_tx, filter) => {
         journal.push(`confirmed of ${JSON.stringify(filter)}`);
         return page(
@@ -708,4 +713,29 @@ describe('disputes.resolve: the make-up after the ruling (003:T131, Q-8a, Q-8b)'
       expect(journal.filter((line) => /^(withdraw|lapse|revive|hold)/.test(line))).toEqual([]);
     },
   );
+});
+
+// 006:T079 (SRS DEC-183): a missed assessment ruled not missed may owe its fee; booking decides.
+describe('disputes.resolve: the assessment’s fee after the ruling (006:T079)', () => {
+  const feeLines = (journal: readonly string[]) =>
+    journal.filter((line) => line.startsWith('fee case'));
+
+  it('asks booking once where the ruling moves the session off the student’s absence', async () => {
+    const { service, journal } = world({ frozen: 'student_no_show' });
+    await service.resolve(tx, ADMIN, input({ resolution: 're_marked', consumed: true }));
+    expect(feeLines(journal)).toEqual([`fee case ${ENROLLMENT}`]);
+  });
+
+  it.each<[string, SessionStatus, Input]>([
+    ['the absence upheld', 'student_no_show', input({ resolution: 'upheld' })],
+    [
+      'another outcome changed',
+      'teacher_no_show',
+      input({ resolution: 're_marked', consumed: true }),
+    ],
+  ])('asks nothing with %s', async (_name, frozen, ruling) => {
+    const { service, journal } = world({ frozen });
+    await service.resolve(tx, ADMIN, ruling);
+    expect(feeLines(journal)).toEqual([]);
+  });
 });

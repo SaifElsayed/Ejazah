@@ -22,6 +22,26 @@ import { type FeePair, unusedFeesOf } from './carried-fee.repository.js';
 /** Payments' read, handed in: the assessment's fee was paid and none of it refunded. */
 export type AssessmentFeeKeptOf = (tx: Transaction, enrollmentId: string) => Promise<boolean>;
 
+/**
+ * The earlier enrollment whose fee a package that has no offer yet carries as things stand: the one
+ * written at its booking while the student still has it, else another free one, or null. What the offer
+ * will take off, so the teacher's form and every page read it before the offer as the offer writes it.
+ */
+export async function carriedFeeNow(
+  tx: Transaction,
+  enrollment: FeePair & {
+    readonly assessmentKind: 'paid' | 'free' | 'none';
+    readonly feeFrom?: string | null;
+  },
+  feeKept: AssessmentFeeKeptOf | undefined,
+  unusedOf?: typeof unusedFeesOf,
+): Promise<string | null> {
+  if (enrollment.assessmentKind !== 'none') return null;
+  const written = enrollment.feeFrom ?? null;
+  if (written !== null && (await feeKept?.(tx, written)) !== false) return written;
+  return carriedFeeOf(tx, enrollment, feeKept, unusedOf);
+}
+
 /** The earlier enrollment whose fee the pair's next package carries, or null; none where unbound. */
 export async function carriedFeeOf(
   tx: Transaction,

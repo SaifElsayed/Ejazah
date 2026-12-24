@@ -335,16 +335,20 @@ describe.skipIf(!requested)('the administrator’s decision on it (006:T079, SRS
     expect(await casesOf(one)).toEqual([{ reason: 'no_free_makeup_time', status: 'open' }]);
   });
 
-  it('keeps the fee of a disputed assessment recorded as missed by the student, as payments does', async () => {
+  // The second review of PR #187, 1: the dispute's own ways are `late-offer-dispute.spec.ts`'s.
+  it('is not closed while the assessment is under dispute', async () => {
     const one = await assessed(LATE + 1);
     await report(one);
     await world.database.session.update({
       where: { id: (await sessionOf(one)).id },
       data: { status: 'disputed', outcomeUnderDispute: 'student_no_show' },
     });
-    expect(await feeOnCloseOf(one)).toBe('kept');
+    expect(await feeOnCloseOf(one)).toBe('awaits_ruling');
     const [item] = await itemsOf(one);
-    await decide(item!.id, 'approve');
+    await expect(decide(item!.id, 'approve')).rejects.toMatchObject({
+      details: [{ path: 'cause', code: 'dispute_open' }],
+    });
+    expect(await itemsOf(one)).toMatchObject([{ status: 'open' }]);
     expect(await casesOf(one)).toEqual([]);
   });
 
