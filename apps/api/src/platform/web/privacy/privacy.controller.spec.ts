@@ -5,7 +5,7 @@
 // helper's guarantees (the strict policy, no cookie, the anonymous limit, `?lang=en`) are T019's and
 // are asserted here only as this page carries them.
 //
-// The text is 002:T267's, of 2026-12-23: a summary and ten sections, Arabic first and prevailing, no
+// The text is 002:T267's, of 2026-12-23: ten sections, Arabic first and prevailing, no
 // word on encryption (the owner's rule for every user-facing text), and no promise the app does not
 // keep: what was left out on purpose is held below.
 //
@@ -119,8 +119,8 @@ describe('GET /privacy (R3 T185)', () => {
     expect(arabic).toContain('<html lang="ar" dir="rtl">');
     expect(arabic).toContain('<title>سياسة الخصوصية</title>');
     expect(arabic).toContain('<h1>سياسة الخصوصية</h1>');
-    // The summary and ten sections, each a heading; the text's copy is the block below.
-    expect(arabic.match(/<h2[\s>]/g)?.length).toBe(11);
+    // Ten sections, each a heading; the text's copy is the block below.
+    expect(arabic.match(/<h2[\s>]/g)?.length).toBe(10);
     expect(arabic).not.toContain('مسودة');
     expect(arabic).not.toContain('المراجعة القانونية');
     expect(arabic).toContain('آخر تحديث: 2026-12-24');
@@ -138,7 +138,7 @@ describe('GET /privacy (R3 T185)', () => {
     expect(english).toContain('<html lang="en" dir="ltr">');
     expect(english).toContain('<title>Privacy Policy</title>');
     expect(english).toContain('<h1>Privacy Policy</h1>');
-    expect(english.match(/<h2[\s>]/g)?.length).toBe(11);
+    expect(english.match(/<h2[\s>]/g)?.length).toBe(10);
     expect(english).not.toContain('provisional draft');
     expect(english).not.toContain('legal review');
     expect(english).toContain('Last updated: 2026-12-24');
@@ -345,13 +345,12 @@ describe('the privacy policy of 2026-12-23 (002:T267)', () => {
     }
   });
 
-  it('shows the short summary first, then its ten sections, and leaves the draft banner out', async () => {
+  it('shows its ten sections and leaves the draft banner out', async () => {
     const arabic = await page();
     const headings = pageBlocks(arabic).filter((block) => block.startsWith('h2:'));
-    expect(headings).toHaveLength(11);
-    expect(headings[0]).toBe('h2:باختصار');
-    expect(headings[1]).toBe('h2:1. من نحن');
-    expect(headings[10]).toBe('h2:10. التعديلات واللغة');
+    expect(headings).toHaveLength(10);
+    expect(headings[0]).toBe('h2:1. من نحن');
+    expect(headings[9]).toBe('h2:10. التعديلات واللغة');
     for (const banner of ['سيف', 'privacy-review', 'المالك']) {
       expect(arabic).not.toContain(banner);
     }

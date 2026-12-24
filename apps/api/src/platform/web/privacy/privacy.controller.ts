@@ -13,7 +13,7 @@
 //
 // 002:T267 (the owner, 2026-12-23; SRS DEC-143 as amended): the Arabic fragment is the text of that
 // day (`ejazah-tools\legal\privacy-ar.md`, copied to `__fixtures__/privacy-ar.md`, which the spec
-// reads): the short summary, then the ten sections as written; Arabic prevails. The English
+// reads): the ten sections as written (the short summary before them came off on 2026-12-24); Arabic prevails. The English
 // fragment is our translation of it, section by section (the owner's Q9 of 2026-12-13). The
 // fragments are read from the package root at mount, so the built `dist/` serves the same files; a
 // missing fragment stops the start.
