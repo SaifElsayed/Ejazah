@@ -222,7 +222,8 @@ describe.skipIf(!requested)(
             throw error;
           },
           clock: async () => new Date(addDays(new Date(), 10)),
-          ordersAfter: async (_tx, after) => (after === undefined ? found!.facts.orders : []),
+          ordersAfter: async (_tx, after) =>
+            after === undefined ? [{ ...found!.facts.order, enrollmentId: one.id }] : [],
         }).run();
         const written = await world.database.teacherShareRelease.findMany({
           where: { enrollmentId: one.id },
