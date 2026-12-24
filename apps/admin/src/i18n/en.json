@@ -1082,7 +1082,7 @@
           "effects": {
             "active": "The account becomes active again and can book again.",
             "kept": "The document no longer shows on the account's page after it is accepted. Its file is erased after the days set in the settings, except for an approved teacher.",
-            "notified": "{name} is notified."
+            "notified": "{name} is not notified; the acceptance shows in the app."
           },
           "title": "Accept {name}’s document"
         },
@@ -1098,7 +1098,7 @@
           "confirm": "Approve",
           "effects": {
             "approved": "They become an approved teacher in the tracks they chose.",
-            "notified": "{name} is notified.",
+            "notified": "{name} is not notified; the approval shows in the app.",
             "payout": "Payout setup starts in the app; they are not shown to students until it is verified.",
             "payoutTest": "Payout setup starts in the app. Payment is in test mode now, so they are shown to students once approved, without waiting for it to be verified."
           },
@@ -1261,7 +1261,7 @@
           "effects": {
             "immutable": "It cannot be edited once issued; revoking it is a separate action with a reason.",
             "issued": "The ijazah is issued now with its number, with the names as entered: grantor {grantor}, grantee {grantee}.",
-            "notified": "{teacher} and {student} are notified.",
+            "notified": "Neither {teacher} nor {student} is notified.",
             "public": "It appears as valid on the public verification page and in the student’s ijazahs.",
             "signOff": "The parties see it only once an administrator opens its rendered PDF and signs it off on the Ijazahs page."
           },
@@ -1319,7 +1319,7 @@
           "effects": {
             "enrollmentUnchanged": "The student's enrollment does not change.",
             "notIssued": "The ijazah is not issued, and the request closes as \"Rejected\".",
-            "notified": "A notification reaches {teacher} with the reason as you write it."
+            "notified": "{teacher} is not notified; the rejection shows in the app with the reason as you write it."
           },
           "effectsTitle": "What happens on confirmation",
           "footer": "Confirmation unlocks once the reason is written. The action and its reason are recorded under your name in the audit log.",

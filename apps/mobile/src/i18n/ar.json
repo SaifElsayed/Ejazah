@@ -558,6 +558,8 @@
       "dateTime": "{date} · {time}",
       "inZone": "({city})",
       "range": "{start} – {end}",
+      "daysJoin": "{first} و{next}",
+      "daysLast": "{first} و{next}",
       "weeklySlot": "كل يوم {weekday} {time}",
       "zoneOf": "بتوقيت {city}"
     },

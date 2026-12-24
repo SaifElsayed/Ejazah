@@ -299,6 +299,8 @@ describe('approve and reject (FR-604)', () => {
     fireEvent.click(panel.getByRole('button', { name: ar('admin.ijazahRequests.detail.approve') }));
     const confirm = await dialog();
     expect(confirm.getByText(ar('admin.dialogs.confirm.issueIjazah.effects.signOff'))).toBeTruthy();
+    // 002:T289: nothing sends one, and the dialog says so.
+    expect(confirm.getByText(/^لا يصل إشعار إلى .* ولا إلى .*\.$/u)).toBeTruthy();
     const reads = api.ijazahRequests.list.query.mock.calls.length;
     fireEvent.click(
       confirm.getByRole('button', { name: ar('admin.dialogs.confirm.issueIjazah.confirm') }),
@@ -322,6 +324,7 @@ describe('approve and reject (FR-604)', () => {
     const send = confirm.getByRole('button', {
       name: ar('admin.dialogs.confirm.rejectIjazahRequest.confirm'),
     });
+    expect(confirm.getByText(/^لا يصل إشعار إلى .*، ويظهر الرفض في التطبيق/u)).toBeTruthy();
     expect(send.hasAttribute('disabled')).toBe(true);
     fireEvent.change(
       confirm.getByLabelText(ar('admin.dialogs.confirm.rejectIjazahRequest.reasonLabel')),

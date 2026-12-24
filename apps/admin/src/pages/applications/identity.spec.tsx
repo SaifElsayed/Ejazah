@@ -365,6 +365,8 @@ describe('the identity request in the detail (FR-166)', () => {
     expect(
       confirm.getByText(ar('admin.dialogs.confirm.acceptDocument.effects.active')),
     ).toBeTruthy();
+    // 002:T289: nothing sends one, and the dialog says so.
+    expect(confirm.getByText(/^لا يصل إشعار إلى .*، ويظهر القبول في التطبيق\.$/u)).toBeTruthy();
     expect(api.documents.accept.mutate).not.toHaveBeenCalled();
     fireEvent.click(
       confirm.getByRole('button', { name: ar('admin.dialogs.confirm.acceptDocument.confirm') }),

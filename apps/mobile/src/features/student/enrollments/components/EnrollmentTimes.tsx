@@ -27,6 +27,9 @@ import { useTimeRequest } from '../time-requests';
 /** The wall clock's `HH:MM`, whatever seconds a read carries. */
 const HOUR_MINUTE = 5;
 
+/** The days of the week as the app lists them, Saturday first. */
+const WEEK = [6, 0, 1, 2, 3, 4, 5] as const;
+
 type WeeklyTime = Pick<TimeRequestEnrollmentTime, 'dayOfWeek' | 'startTimeLocal'>;
 
 /** A session to come on `time`: its weekday and its wall clock in the session's own zone. */
@@ -67,15 +70,7 @@ export function EnrollmentTimes({
   if (times === undefined || times.length === 0) return <>{fallback}</>;
   return (
     <View style={{ gap: tokens.space['1'] }}>
-      {times.map((time) => (
-        <WeeklyLine
-          key={time.slotId}
-          time={time}
-          session={sessionOn(sessions, time)}
-          zone={zone}
-          clock={clock}
-        />
-      ))}
+      <WeeklyLines times={times} sessions={sessions} zone={zone} clock={clock} />
       <FirstOnNew appliesFrom={read?.lastSwap?.appliesFrom ?? null} zone={zone} />
       <OldTimeSessions
         sessions={sessions}
@@ -141,72 +136,114 @@ function OldTimeSessions({
     ));
 }
 
+/** One clock's reading of a weekly time: the day and the hour there, and the clock's city when named. */
+interface Read {
+  readonly day: number;
+  readonly hour: string;
+  readonly city: string | undefined;
+}
+
+/** `session`'s weekly time in each zone to tell apart, each then named by its city. */
+function useReadIn(): (
+  session: Pick<ListedSession, 'startsAt' | 'timezone'>,
+  zone: string,
+) => readonly Read[] {
+  const locale = useLocale();
+  const format = useFormatters();
+  return (session, zone) => {
+    const zones = zonesShown(session.startsAt, zone, session.timezone);
+    return zones.map((shownIn) => ({
+      day: weekdayIn(session.startsAt, shownIn),
+      hour: format.time(session.startsAt, shownIn),
+      city: zones.length === 1 ? undefined : (cityOf(shownIn, locale) ?? shownIn),
+    }));
+  };
+}
+
 /**
- * «كل يوم أحد 8:00 م»: from a session to come in each zone, else the teacher's; its city beside it
- * only while the two clocks differ (002:T266, P91).
+ * «كل يوم أحد وثلاثاء 8:00 م»: the days that share an hour on one line, Saturday first (002:T288),
+ * a line for each hour and each clock.
  */
-function WeeklyLine({
-  time,
-  session,
+function Lines({
+  reads,
+  tone = 'default',
+}: {
+  readonly reads: readonly Read[];
+  readonly tone?: 'default' | 'muted';
+}) {
+  const t = useT();
+  const format = useFormatters();
+  const lines = new Map<string, { hour: string; city: string | undefined; days: number[] }>();
+  for (const { day, hour, city } of reads) {
+    const key = `${city ?? ''} ${hour}`;
+    const line = lines.get(key) ?? { hour, city, days: [] };
+    line.days.push(day);
+    lines.set(key, line);
+  }
+  return [...lines].map(([key, { hour, city, days }]) => {
+    const slot = {
+      weekday: WEEK.filter((day) => days.includes(day))
+        .map((day) => format.eachWeekday(day))
+        .reduce((first, next, at, all) =>
+          t(at === all.length - 1 ? 'common.time.daysLast' : 'common.time.daysJoin', {
+            first,
+            next,
+          }),
+        ),
+      time: hour,
+    };
+    return (
+      <Text key={key} variant="callout" tone={tone}>
+        {city === undefined
+          ? t('common.time.weeklySlot', slot)
+          : t('student.enrollmentDetail.weekly', { ...slot, city })}
+      </Text>
+    );
+  });
+}
+
+/**
+ * The weekly times, each read from a session to come in each zone, else in the teacher's; its city
+ * beside it only while the two clocks differ (002:T266, P91).
+ */
+function WeeklyLines({
+  times,
+  sessions,
   zone,
   clock,
 }: {
-  readonly time: TimeRequestEnrollmentTime;
-  readonly session: ListedSession | undefined;
+  readonly times: readonly TimeRequestEnrollmentTime[];
+  readonly sessions: readonly ListedSession[];
   readonly zone: string;
   readonly clock: TeacherClock | undefined;
 }) {
-  const t = useT();
   const locale = useLocale();
   const format = useFormatters();
-  if (session !== undefined) return <WeeklySlot session={session} zone={zone} tone="muted" />;
-  const slot = {
-    weekday: format.eachWeekday(time.dayOfWeek),
-    time: format.wallClock(time.startTimeLocal),
-  };
+  const readIn = useReadIn();
   const differs =
     clock !== undefined && zonesShown(clock.startsAt, clock.timezone, zone).length > 1;
-  return (
-    <Text variant="callout" tone="muted">
-      {differs
-        ? t('student.enrollmentDetail.weekly', {
-            ...slot,
-            city: cityOf(clock.timezone, locale) ?? clock.timezone,
-          })
-        : t('common.time.weeklySlot', slot)}
-    </Text>
-  );
+  const reads = times.flatMap((time): readonly Read[] => {
+    const session = sessionOn(sessions, time);
+    if (session !== undefined) return readIn(session, zone);
+    return [
+      {
+        day: time.dayOfWeek,
+        hour: format.wallClock(time.startTimeLocal),
+        city: differs ? (cityOf(clock.timezone, locale) ?? clock.timezone) : undefined,
+      },
+    ];
+  });
+  return <Lines reads={reads} tone="muted" />;
 }
 
-/** `session`'s weekly time, a line in each zone to tell apart, each then named by its city. */
+/** `session`'s weekly time, a line in each zone to tell apart. */
 export function WeeklySlot({
   session,
   zone,
-  tone = 'default',
 }: {
   readonly session: Pick<ListedSession, 'startsAt' | 'timezone'>;
   /** The student's zone. */
   readonly zone: string;
-  readonly tone?: 'default' | 'muted';
 }) {
-  const t = useT();
-  const locale = useLocale();
-  const format = useFormatters();
-  const zones = zonesShown(session.startsAt, zone, session.timezone);
-  return zones.map((shownIn) => {
-    const slot = {
-      weekday: format.eachWeekday(weekdayIn(session.startsAt, shownIn)),
-      time: format.time(session.startsAt, shownIn),
-    };
-    return (
-      <Text key={shownIn} variant="callout" tone={tone}>
-        {zones.length === 1
-          ? t('common.time.weeklySlot', slot)
-          : t('student.enrollmentDetail.weekly', {
-              ...slot,
-              city: cityOf(shownIn, locale) ?? shownIn,
-            })}
-      </Text>
-    );
-  });
+  return <Lines reads={useReadIn()(session, zone)} />;
 }
