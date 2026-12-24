@@ -20,6 +20,37 @@ const correctable = {
   everDisputed: false,
 };
 
+// 004:T113 (SRS DEC-196): an outcome an administrator settled late, after a breakdown or by a correction.
+describe('correctionRefusal: for 24 hours after an administrator settled it (004:T113)', () => {
+  const settledAt = new Date('2026-11-12T12:00:00Z');
+  const hours = { ...WINDOW, rulingRevisionHours: 24 };
+  const settled = { ...correctable, enrollmentRunning: true, shareReleased: false };
+  const inside = { ...hours, now: new Date('2026-11-13T11:59:59.999Z') };
+
+  it('is corrected until then, and final from it', () => {
+    expect(isCorrectable({ ...settled, ruledAt: settledAt }, inside)).toBe(true);
+    const closed = { ...hours, now: new Date('2026-11-13T12:00:00Z') };
+    expect(correctionRefusal({ ...settled, ruledAt: settledAt }, closed)).toEqual({
+      code: 'RULING_FINAL',
+      cause: 'window_closed',
+    });
+  });
+
+  it('one no administrator settled keeps the dispute window', () => {
+    expect(isCorrectable({ ...settled, ruledAt: null }, inside)).toBe(false);
+    expect(isCorrectable({ ...settled, ruledAt: null }, { ...hours, now: OPEN })).toBe(true);
+  });
+
+  it('a later dispute’s ruling is still revised as a ruling', () => {
+    expect(
+      correctionRefusal({ ...settled, ruledAt: settledAt, everDisputed: true }, inside),
+    ).toEqual({
+      code: 'CONFLICT',
+      cause: 'ruled',
+    });
+  });
+});
+
 describe('isCorrectable (FR-439)', () => {
   it.each(['done', 'student_no_show', 'teacher_no_show', 'both_no_show'] as const)(
     'admits a %s outcome inside its window, with no remedy, never disputed',
@@ -47,9 +78,9 @@ describe('isCorrectable (FR-439)', () => {
   });
 
   it('refuses a session whose make-up has started (003:T131, Q-8d)', () => {
-    expect(isCorrectable({ ...correctable, makeupStartsAt: STARTED }, { ...WINDOW, now: OPEN })).toBe(
-      false,
-    );
+    expect(
+      isCorrectable({ ...correctable, makeupStartsAt: STARTED }, { ...WINDOW, now: OPEN }),
+    ).toBe(false);
   });
 
   it('refuses a session ever disputed, its dispute resolved included', () => {
@@ -86,7 +117,9 @@ describe('correctionRefusal (T059, F2)', () => {
     expect(
       correctionRefusal({ ...correctable, makeupStartsAt: STARTED, everDisputed: true }, closed),
     ).toEqual({ code: 'RULING_FINAL', cause: 'window_closed' });
-    expect(correctionRefusal({ ...correctable, makeupStartsAt: STARTED, everDisputed: true }, at)).toEqual({
+    expect(
+      correctionRefusal({ ...correctable, makeupStartsAt: STARTED, everDisputed: true }, at),
+    ).toEqual({
       code: 'RULING_FINAL',
       cause: 'makeup_started',
     });

@@ -67,6 +67,8 @@ const NO_PUSH = { record: async () => undefined };
 const FEMALE = 'female' as RequesterGender;
 const SETTINGS: Record<string, number> = {
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   first_session_lead_hours: 24,

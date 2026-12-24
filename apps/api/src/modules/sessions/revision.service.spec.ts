@@ -9,6 +9,7 @@
 // `outcome_corrected` row. Each refusal is logged once and writes nothing. Over the real tables:
 // `tests/db-integrity/ruling-revision.spec.ts`.
 import type { SessionStatus } from '@ijazah/contracts';
+import { addHours } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -18,6 +19,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import type { SessionDisputeRow } from '../moderation/index.js';
 import type { AdminOutcomeWrite } from './admin-outcome.service.js';
 import { createRevisions, type RevisionStore } from './revision.service.js';
+import type { ReleasedShare } from './ruling-revision.port.js';
 
 const tx = {} as Transaction;
 const ADMIN = '0199d0a0-0000-7000-8000-0000000000a1';
@@ -66,6 +68,10 @@ const disputeRow = (
   resolvedAt: status === 'resolved' ? new Date('2026-11-08T12:00:00Z') : null,
 });
 
+/** 004:T113: a ruling given two days after the session's dispute window. */
+const LATE_RULING = new Date('2026-11-13T12:00:00Z');
+const lateRow = { ...disputeRow(DISPUTE, 'resolved'), resolvedAt: LATE_RULING };
+
 interface World {
   readonly status?: SessionStatus;
   readonly disputes?: readonly SessionDisputeRow[];
@@ -80,6 +86,9 @@ interface World {
   readonly enrollmentStatus?: 'confirmed' | 'cancelled';
   readonly replay?: unknown;
   readonly session?: boolean;
+  /** 004:T113: the enrollment's releases; undefined where payments' port is not handed in. */
+  readonly releases?: readonly ReleasedShare[];
+  readonly adminSettledAt?: Date | null;
 }
 
 function world({
@@ -93,6 +102,8 @@ function world({
   enrollmentStatus = 'confirmed',
   replay,
   session = true,
+  releases,
+  adminSettledAt = null,
 }: World = {}) {
   const journal: string[] = [];
   const logged: { fields: Record<string, unknown>; message: string }[] = [];
@@ -114,6 +125,7 @@ function world({
           }
         : null,
     revisionsOf: async () => [],
+    adminSettledAtOf: async () => adminSettledAt,
     lockSessions: async (_tx, ids) => {
       journal.push(`lock sessions ${ids.join(',')}`);
     },
@@ -158,6 +170,7 @@ function world({
   };
   const settings: SettingsReader = {
     read: async (key) => {
+      if (releases !== undefined && key === 'ruling_revision_hours') return 24 as never;
       expect(key).toBe('dispute_window_hours');
       return 72 as never;
     },
@@ -191,6 +204,16 @@ function world({
     } as unknown as Parameters<typeof createRevisions>[0]['log'],
     clock: async () => now,
     store,
+    ...(releases === undefined
+      ? {}
+      : {
+          releases: {
+            releasesOf: async (_tx, ids) => {
+              expect(ids).toEqual([ENROLLMENT]);
+              return releases;
+            },
+          },
+        }),
   });
   return { service, journal, logged, written };
 }
@@ -453,11 +476,63 @@ describe('sessions.review.revise (FR-439)', () => {
   });
 });
 
+// 004:T113 (SRS DEC-196): the procedure and the panel's button by one function.
+describe('a ruling corrected for 24 hours, however late it was given (004:T113)', () => {
+  const after = (hours: number) => new Date(addHours(LATE_RULING, hours));
+  const paid = { dueAt: LATE_RULING, markedAt: LATE_RULING };
+  const revised = async (of: World) => {
+    const { service, written } = world({ disputes: [lateRow], ...of });
+    const view = await service.revisionView(tx, lateRow);
+    const refused = await service.reviseRuling(tx, ADMIN, REVISE).then(
+      () => undefined,
+      (error: DomainError) => error.details?.[0]?.code,
+    );
+    expect(view.revisable).toBe(refused === undefined);
+    expect(written).toHaveLength(refused === undefined ? 1 : 0);
+    return refused ?? view.revisableUntil;
+  };
+
+  it('is revised, and says until when, until 24 hours after the ruling', async () => {
+    expect(await revised({ now: after(1), releases: [] })).toEqual(after(24));
+    expect(await revised({ now: after(24), releases: [] })).toBe('window_closed');
+  });
+
+  it('is refused once the enrollment runs no longer, or a share counting the session was paid', async () => {
+    const now = after(1);
+    expect(await revised({ now, releases: [], enrollmentStatus: 'cancelled' })).toBe(
+      'enrollment_ended',
+    );
+    expect(await revised({ now, releases: [paid] })).toBe('share_released');
+    // Written and not paid yet, or due before this session's window closed: neither counts.
+    expect(await revised({ now, releases: [{ ...paid, markedAt: null }] })).toEqual(after(24));
+    expect(await revised({ now, releases: [{ ...paid, dueAt: END }] })).toEqual(after(24));
+  });
+
+  it('keeps the dispute window alone where the releases cannot be asked', async () => {
+    expect(await revised({ now: after(1) })).toBe('window_closed');
+  });
+
+  it('corrects an outcome an administrator settled, for as long, by its last settlement', async () => {
+    const corrected = async (now: Date, adminSettledAt: Date | null) => {
+      const { service } = world({ disputes: [], now, adminSettledAt, releases: [] });
+      return service.correctOutcome(tx, ADMIN, CORRECT).then(
+        () => 'corrected',
+        (error: DomainError) => error.details?.[0]?.code,
+      );
+    };
+    expect(await corrected(after(23), LATE_RULING)).toBe('corrected');
+    expect(await corrected(after(24), LATE_RULING)).toBe('window_closed');
+    // One the evaluation settled, no administrator: the dispute window alone.
+    expect(await corrected(after(1), null)).toBe('window_closed');
+  });
+});
+
 describe('disputes.get’s revisable (T059)', () => {
   it('reads the one rule with no lock: revisable inside the window, not past it', async () => {
     const inside = world();
     expect(await inside.service.revisionView(tx, disputeRow(DISPUTE, 'resolved'))).toEqual({
       revisable: true,
+      revisableUntil: PAST,
       revisions: [],
     });
     expect(inside.journal).toEqual([]);

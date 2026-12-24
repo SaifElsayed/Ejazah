@@ -55,6 +55,8 @@ const CAIRO = 'Africa/Cairo';
 const UTC_ZONE = 'Africa/Abidjan';
 const SEEDED: Record<string, unknown> = {
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   first_session_lead_hours: 24,
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,

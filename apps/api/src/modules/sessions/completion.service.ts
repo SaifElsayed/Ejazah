@@ -15,6 +15,10 @@
 //   - the last session's dispute window has closed: `dispute_window_hours` after the latest
 //     scheduled end among the sessions that can be disputed (every one but the two cancellations,
 //     FR-473), so a dispute can no longer reopen what the enrollment owes (plan.md decision 4);
+//   - (T113; SRS DEC-196) no ruling on a session of it, nor an outcome an administrator settled, may
+//     still be changed: until `ruling_revision_hours` after it (`rulingClosesAt`, the correction's own
+//     rule). A ruling given after the window, on the last session, would else complete the enrollment
+//     that minute and be corrected by nobody;
 //   - no remedy is owed: every session owed one (`teacher_no_show`, `both_no_show`,
 //     `cancelled_by_agreement`, FR-462) has its remedy, and none is open (`awaiting_choice`,
 //     `proposed`, `counter_proposed`, `frozen`); a `booked` remedy's make-up is a session of the
@@ -63,8 +67,9 @@ import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { rulingRevisionHours } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { openCaseOf } from '../moderation/index.js';
+import { openCaseOf, sessionDisputesOfSession } from '../moderation/index.js';
 import {
   type CompletionSession,
   completionSessionsOf,
@@ -72,12 +77,17 @@ import {
 } from './completion.repository.js';
 import type { EnrollmentSide, ProgrammeTerms } from './enrollment-side.port.js';
 import { OPEN_REMEDY_STATUSES } from './remaining-sessions.repository.js';
+import { adminSettledSessionsOf } from './ruling-revision.repository.js';
+import { rulingClosesAt } from './ruling-revision-window.js';
 
 /** The hours a participant may dispute a session after its scheduled end (SRS §3.14, FR-473). */
 export const DISPUTE_WINDOW_SETTING = 'dispute_window_hours';
 
 /** The window's schema: whole hours, at least one. */
 export const disputeWindowHours = z.int().positive();
+
+/** T113: the hours after a ruling in which its administrator may still change it (SRS §3.14). */
+export const RULING_REVISION_SETTING = 'ruling_revision_hours';
 
 /** The outcomes completion takes as settled and not frozen (this file's head). */
 const SETTLED: ReadonlySet<CompletionSession['status']> = new Set([
@@ -114,6 +124,11 @@ const OPEN_REMEDY: ReadonlySet<RemedyStatus> = new Set(OPEN_REMEDY_STATUSES);
 /** What completion reads, each on the caller's transaction with no lock. */
 export interface CompletionStore {
   sessionsOf(tx: Transaction, enrollmentId: string): Promise<readonly CompletionSession[]>;
+  /** T113: each of its sessions an administrator decided on, and when (this file's head). */
+  rulingsOf(
+    tx: Transaction,
+    enrollmentId: string,
+  ): Promise<readonly { readonly scheduledEndAt: Date; readonly ruledAt: Date }[]>;
   /** Whether a `student_suspended` compensation case is open on the enrollment (moderation's). */
   studentSuspendedCaseOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** Whether an `admin_cancellation` compensation case is open on the enrollment (Q3 (a)). */
@@ -132,6 +147,21 @@ const GENERATION_CASES = ['slot_unavailable', 'party_restricted'] as const;
 
 const completionStore: CompletionStore = {
   sessionsOf: completionSessionsOf,
+  rulingsOf: async (tx, enrollmentId) => {
+    const rulings: { scheduledEndAt: Date; ruledAt: Date }[] = [];
+    // One query at a time on the one transaction; only the sessions an administrator settled.
+    for (const { id, scheduledEndAt, adminSettledAt } of await adminSettledSessionsOf(
+      tx,
+      enrollmentId,
+    )) {
+      // A ruling's own instant, which its revision never moves, as `disputes.revise` reads it.
+      const ruled = (await sessionDisputesOfSession(tx, id)).findLast(
+        ({ status }) => status === 'resolved',
+      );
+      rulings.push({ scheduledEndAt, ruledAt: ruled?.resolvedAt ?? adminSettledAt });
+    }
+    return rulings;
+  },
   studentSuspendedCaseOpen: async (tx, enrollmentId) =>
     (await openCaseOf(tx, enrollmentId, 'student_suspended')) !== null,
   adminCancellationCaseOpen: async (tx, enrollmentId) =>
@@ -223,6 +253,14 @@ export function createCompletion({
         const hours = await settings.read(DISPUTE_WINDOW_SETTING, disputeWindowHours);
         const at = await clock(tx);
         if (at.getTime() < new Date(addHours(lastEnd, hours)).getTime()) return false;
+        const rulings = await store.rulingsOf(tx, enrollmentId);
+        if (rulings.length > 0) {
+          const window = {
+            disputeWindowHours: hours,
+            rulingRevisionHours: await settings.read(RULING_REVISION_SETTING, rulingRevisionHours),
+          };
+          if (rulings.some((ruling) => at < rulingClosesAt(ruling, window))) return false;
+        }
       }
       if (await store.studentSuspendedCaseOpen(tx, enrollmentId)) return false;
       if (await store.adminCancellationCaseOpen(tx, enrollmentId)) return false;

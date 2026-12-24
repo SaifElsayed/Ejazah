@@ -107,6 +107,8 @@ const SETTINGS: Readonly<Record<string, number>> = {
   room_close_grace_minutes: GRACE_MINUTES,
   room_close_retry_minutes: RETRY_MINUTES,
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   slot_release_buffer_weeks: 0,
   first_session_lead_hours: 24,
 };

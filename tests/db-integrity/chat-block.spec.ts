@@ -68,6 +68,8 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   video_departure_timeout_seconds: 20,
   enrollment_restore_window_days: 7,
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   session_evaluation_delay_minutes: 2,
   attendance_threshold_pct: 70,
   join_window_minutes: 10,

@@ -56,6 +56,8 @@ let database: Database;
 
 const SETTINGS: Readonly<Record<string, number>> = {
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   admin_list_page_size: 100,
   slot_release_buffer_weeks: 0,
   join_window_minutes: 15,

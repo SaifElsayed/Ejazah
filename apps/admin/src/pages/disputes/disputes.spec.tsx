@@ -938,6 +938,23 @@ describe('a ruling’s revision (FR-472; SRS FR-DISPUTE-7)', () => {
     expect(aside.getByText(ar('admin.disputes.view.revisionsNone'))).toBeTruthy();
   });
 
+  // 004:T113 (SRS DEC-196): until when the ruling may be corrected, beside the button.
+  it('says until when the ruling may be revised, and nothing where the server does not say it', async () => {
+    const until = '2026-11-06T10:00:00.000Z';
+    const line = (at: string) =>
+      ar('admin.disputes.view.revisableUntil', {
+        date: dayMonth(at, 'ar', panelTimeZone()),
+        time: timeOfDay(at, 'ar', panelTimeZone()),
+      });
+    const api = fakeApi();
+    api.disputes.get.query.mockResolvedValue({ ...RESOLVED_DETAIL, revisableUntil: until });
+    const { view } = open(api, `/disputes?dispute=${D3}`);
+    expect((await detail()).getByText(line(until))).toBeTruthy();
+    view.unmount();
+    open(fakeApi(), `/disputes?dispute=${D3}`);
+    expect((await detail()).queryByText(line(until))).toBeNull();
+  });
+
   it('offers no revision while the server says it is not revisable', async () => {
     const api = fakeApi();
     api.disputes.get.query.mockResolvedValue({ ...RESOLVED_DETAIL, revisable: false });
@@ -1053,6 +1070,16 @@ describe('a ruling’s revision (FR-472; SRS FR-DISPUTE-7)', () => {
       'RULING_FINAL',
       [{ path: 'cause', code: 'makeup_started' }],
       'admin.disputes.revise.refused.makeupStarted',
+    ],
+    [
+      'RULING_FINAL',
+      [{ path: 'cause', code: 'enrollment_ended' }],
+      'admin.disputes.revise.refused.enrollmentEnded',
+    ],
+    [
+      'RULING_FINAL',
+      [{ path: 'cause', code: 'share_released' }],
+      'admin.disputes.revise.refused.shareReleased',
     ],
     ['RULING_FINAL', [], 'admin.disputes.revise.refused.notNow'],
     ['RULING_SUPERSEDED', [], 'admin.disputes.revise.refused.superseded'],

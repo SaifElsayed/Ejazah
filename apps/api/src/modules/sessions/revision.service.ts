@@ -40,6 +40,13 @@
 // enrollment, which a make-up's booking takes before it inserts) and then the session's remedy. Neither runs the completion check: the window is still open,
 // so completion would be postponed; the sweep completes the enrollment after the window's close.
 //
+// 004:T113 (SRS DEC-196): both are admitted for `ruling_revision_hours` after the ruling, or the
+// administrator's last settlement, where that is later than the dispute window
+// (`ruling-revision-window.ts`): refused `RULING_FINAL` `enrollment_ended` and `share_released` past the
+// dispute window. The releases are payments', asked through `ShareReleases` (`ruling-revision.port.ts`)
+// under the enrollment's lock, which a release's mark takes too; where it is not handed in, the dispute
+// window alone. `revisionView` answers until when. Completion waits for the same instant.
+//
 // THE LOCKS (kernel.md; T005's rules). The session, or the dispute and then its session, read with
 // no lock only to learn the enrollment; then the enrollment (`EnrollmentSide.lockEnrollments`), the
 // session and, for a revision, the dispute revised, each `FOR UPDATE`, and everything read again
@@ -68,6 +75,7 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
+import { rulingRevisionHours } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   lockDispute,
@@ -76,7 +84,11 @@ import {
   sessionDisputesOfSession,
 } from '../moderation/index.js';
 import { type AdminOutcomeWrite, writeAdminOutcome } from './admin-outcome.service.js';
-import { DISPUTE_WINDOW_SETTING, disputeWindowHours } from './completion.service.js';
+import {
+  DISPUTE_WINDOW_SETTING,
+  disputeWindowHours,
+  RULING_REVISION_SETTING,
+} from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 import { correctionRefusal } from './outcome-correction.js';
 import { makeupsOf } from './makeup-withdrawal.repository.js';
@@ -95,6 +107,9 @@ import {
   sessionToRevise,
 } from './revision.repository.js';
 import { revisionRefusal } from './ruling-revision.js';
+import type { ShareReleases } from './ruling-revision.port.js';
+import { adminSettledAtOf } from './ruling-revision.repository.js';
+import { changeableUntil, type RevisionHours, shareReleasedOn } from './ruling-revision-window.js';
 import type { RecordedOutcome } from './session-events.repository.js';
 
 /** What the revision and the correction read, lock and write, each on the caller's transaction. */
@@ -105,6 +120,8 @@ export interface RevisionStore {
   disputesOfSession(tx: Transaction, sessionId: string): Promise<readonly SessionDisputeRow[]>;
   sessionToRevise(tx: Transaction, sessionId: string): Promise<SessionToRevise | null>;
   revisionsOf(tx: Transaction, disputeId: string): Promise<readonly RulingRevision[]>;
+  /** T113: when an administrator last settled the session's outcome; null where none did. */
+  adminSettledAtOf(tx: Transaction, sessionId: string): Promise<Date | null>;
   lockSessions(tx: Transaction, ids: readonly string[]): Promise<void>;
   /** Moderation's: the dispute's row lock, after the session. */
   lockDispute(tx: Transaction, disputeId: string): Promise<void>;
@@ -128,6 +145,7 @@ export const revisionStore: RevisionStore = {
   disputesOfSession: sessionDisputesOfSession,
   sessionToRevise,
   revisionsOf,
+  adminSettledAtOf,
   lockSessions: (tx, ids) => lockRows(tx, 'sessions', ids),
   lockDispute,
   writeOutcome: (tx, write) => writeAdminOutcome(tx, write),
@@ -158,11 +176,16 @@ export interface Revisions {
     input: SessionsReviewReviseInput,
     live?: LivePublisher,
   ): Promise<Keyed<SessionsReviewReviseOutput>>;
-  /** `disputes.get`'s `revisable` and `revisions`, read with no lock. */
+  /** `disputes.get`'s `revisable`, `revisableUntil` (T113) and `revisions`, read with no lock. */
   revisionView(
     tx: Transaction,
     dispute: SessionDisputeRow,
-  ): Promise<{ readonly revisable: boolean; readonly revisions: readonly RulingRevision[] }>;
+  ): Promise<{
+    readonly revisable: boolean;
+    /** Only while it is revisable. */
+    readonly revisableUntil?: Date;
+    readonly revisions: readonly RulingRevision[];
+  }>;
 }
 
 /** The ids a refusal's line names. */
@@ -223,6 +246,7 @@ export function createRevisions({
   log,
   clock = clockTimestamp,
   store = revisionStore,
+  releases,
 }: {
   readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments' | 'enrollmentFor'>;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'runOn'>;
@@ -232,11 +256,34 @@ export function createRevisions({
   /** The database's clock on the call's transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: RevisionStore;
+  /** T113: payments' releases (this file's head). */
+  readonly releases?: ShareReleases;
 }): Revisions {
-  const windowAt = async (tx: Transaction) => ({
+  const windowAt = async (tx: Transaction): Promise<RevisionHours & { readonly now: Date }> => ({
     now: await clock(tx),
     disputeWindowHours: await settings.read(DISPUTE_WINDOW_SETTING, disputeWindowHours),
+    ...(releases === undefined
+      ? {}
+      : {
+          rulingRevisionHours: await settings.read(RULING_REVISION_SETTING, rulingRevisionHours),
+        }),
   });
+
+  /** T113: whether the enrollment runs, and a share counting the session was released. */
+  const standingOf = async (
+    tx: Transaction,
+    enrollmentId: string,
+    session: { readonly scheduledEndAt: Date },
+    hours: RevisionHours,
+  ) => {
+    if (releases === undefined) return {};
+    const terms = await enrollments.enrollmentFor(tx, enrollmentId);
+    const released = await releases.releasesOf(tx, [enrollmentId]);
+    return {
+      enrollmentRunning: terms?.status === 'confirmed',
+      shareReleased: shareReleasedOn(released, session, hours),
+    };
+  };
 
   /** The revision under its locks, the key already claimed. */
   const revise = async (
@@ -269,6 +316,7 @@ export function createRevisions({
         status: session.status,
         scheduledEndAt: session.scheduledEndAt,
         makeupStartsAt: session.makeupStartsAt,
+        ...(await standingOf(tx, enrollmentId, session, window)),
       },
       window,
     );
@@ -338,6 +386,8 @@ export function createRevisions({
         scheduledEndAt: session.scheduledEndAt,
         makeupStartsAt: session.makeupStartsAt,
         everDisputed: disputes.length > 0,
+        ruledAt: await store.adminSettledAtOf(tx, sessionId),
+        ...(await standingOf(tx, enrollmentId, session, window)),
       },
       window,
     );
@@ -402,17 +452,18 @@ export function createRevisions({
       const revisions = await store.revisionsOf(tx, dispute.id);
       if (session === null) return { revisable: false, revisions };
       const disputes = await store.disputesOfSession(tx, dispute.sessionId);
-      const refused = revisionRefusal(
-        {
-          dispute,
-          disputes,
-          status: session.status,
-          scheduledEndAt: session.scheduledEndAt,
-          makeupStartsAt: session.makeupStartsAt,
-        },
-        await windowAt(tx),
-      );
-      return { revisable: refused === null, revisions };
+      const window = await windowAt(tx);
+      const ruling = {
+        dispute,
+        disputes,
+        status: session.status,
+        scheduledEndAt: session.scheduledEndAt,
+        makeupStartsAt: session.makeupStartsAt,
+        ...(await standingOf(tx, dispute.enrollmentId, session, window)),
+      };
+      if (revisionRefusal(ruling, window) !== null) return { revisable: false, revisions };
+      const revisableUntil = changeableUntil({ ...ruling, ruledAt: dispute.resolvedAt }, window);
+      return { revisable: true, revisableUntil, revisions };
     },
   };
 }

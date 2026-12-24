@@ -87,6 +87,8 @@ export const disputesGetOutput = z.object({
   chatAvailable: z.boolean(),
   /** `disputes.revise` would be admitted now (T059). */
   revisable: z.boolean(),
+  /** 004:T113: the instant until which it would be, only while `revisable`. */
+  revisableUntil: z.iso.datetime().optional(),
   /** The ruling's revisions, oldest first (T059). */
   revisions: z.array(disputeRevision),
   /**
