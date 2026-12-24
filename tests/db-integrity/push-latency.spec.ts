@@ -156,6 +156,9 @@ const PLANNED: Readonly<Record<NotificationKind, number>> = {
   makeup_proposed: 0,
   makeup_booked: 0,
   session_time_changed: 0,
+  // 005:T054.
+  time_request_received: 0,
+  renewal_opened: 0,
 };
 const MILLISECONDS_PER_SECOND = 1000;
 const PUSH_TOKEN_COLUMN = 'device_push_tokens.token_encrypted';

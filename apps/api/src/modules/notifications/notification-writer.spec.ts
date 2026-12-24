@@ -189,6 +189,9 @@ describe('the thirteen v1.0 kinds (T005, FR-619, DEC-71; T047; 006:T079; T052)',
       'makeup_proposed',
       'makeup_booked',
       'session_time_changed',
+      // 005:T054 (SRS DEC-201): a weekly-time request to answer; a renewal open for payment.
+      'time_request_received',
+      'renewal_opened',
     ]);
 
     // @ts-expect-error -- T005: a v1.1 kind is not recorded in v1.0 (R-406)

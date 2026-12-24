@@ -34,6 +34,8 @@ function argumentsOf(file: string, callee: string): string[] {
 const ADMIN = 'modules/admin/index.ts';
 const SESSIONS = 'modules/sessions/sessions.service.ts';
 const SWEEP = 'jobs/advance-remedies.ts';
+const PROGRAMMES = 'modules/booking/programmes.service.ts';
+const PROGRAMME_SWEEP = 'jobs/advance-programmes.ts';
 
 describe('the make-up notices’ and the releases’ wiring (T111, T113)', () => {
   it.each<[string, string, number, string]>([
@@ -54,5 +56,25 @@ describe('the make-up notices’ and the releases’ wiring (T111, T113)', () =>
     const found = argumentsOf(file, callee);
     expect(found).toHaveLength(calls);
     for (const argument of found) expect(argument).toContain(bound);
+  });
+});
+
+// 005:T054 (SRS DEC-201): the opened renewal's writer, by both paths that open one.
+describe('the opened renewal’s wiring (005:T054)', () => {
+  it.each<[string, string, string]>([
+    ['main.ts', 'booking.createBookingServices', 'offerNotices: notificationWriter'],
+    ['worker.ts', 'programmeJobs.programmeSweepOver', 'offerNotices: notificationWriter'],
+    [PROGRAMME_SWEEP, 'booking.createRenewals', 'notices: offerNotices'],
+    // The administrator's reads build one too, which opens nothing.
+    [PROGRAMMES, 'createRenewals', 'notices: dependencies.offerNotices'],
+  ])('%s hands it to %s', (file, callee, bound) => {
+    const found = argumentsOf(file, callee);
+    expect(found.filter((argument) => argument.includes(bound))).toHaveLength(1);
+  });
+
+  it('the sweep opens each on an after-commit list of its own', () => {
+    expect(argumentsOf(PROGRAMME_SWEEP, 'booking.withOutcomeNotices')).toEqual([
+      '(work) => transactions.run(work)',
+    ]);
   });
 });

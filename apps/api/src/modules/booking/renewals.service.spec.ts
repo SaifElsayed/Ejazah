@@ -127,6 +127,8 @@ interface World {
   /** 006:T047: the month's end and the database's clock at the step. */
   readonly endedAt?: Date | null;
   readonly now?: Date;
+  /** 005:T054: no writer of pushes bound. */
+  readonly unbound?: boolean;
 }
 
 function worldOf({
@@ -147,6 +149,7 @@ function worldOf({
   inactive = false,
   endedAt = ENDED_AT,
   now = NOW,
+  unbound = false,
 }: World = {}) {
   const calls: string[] = [];
   const closed: [string, TimeRequestClose][] = [];
@@ -156,6 +159,7 @@ function worldOf({
   };
   const inserted: NewRenewal[] = [];
   const lines: Record<string, unknown>[] = [];
+  const told: unknown[] = [];
   const locked = () => calls.includes('lock:enrollments:' + ENDED);
   const read = (what: string) => calls.push(locked() ? what : `${what} BEFORE THE LOCKS`);
   const store: RenewalStore = {
@@ -266,11 +270,24 @@ function worldOf({
       },
     },
     store,
+    // 005:T054 (rule d): the notifications' writer; the renewal's row is written before its push.
+    ...(unbound
+      ? {}
+      : {
+          notices: {
+            record: async (on, notice) => {
+              expect(on).toBe(tx);
+              expect(inserted).toHaveLength(1);
+              told.push(notice);
+            },
+          },
+        }),
   });
   return {
     calls,
     inserted,
     lines,
+    told,
     closed,
     openAtEnd: () => renewals.openAtEnd(tx, ENDED),
     openLate: (source: RenewalSource) => renewals.openLate(tx, source, now),
@@ -356,10 +373,12 @@ describe('renewals.openAtEnd, the sweep’s step (PR #165 r1 Major 1; kernel.md�
       'time_taken',
     ],
   ] as const)('%s: nothing written, no line of its own', async (_name, world, reason) => {
-    const { inserted, lines, openAtEnd } = worldOf(world as World);
+    const { inserted, lines, told, openAtEnd } = worldOf(world as World);
     await expect(openAtEnd()).resolves.toBe(reason);
     expect(inserted).toEqual([]);
     expect(lines).toEqual([]);
+    // 005:T054: a renewal not opened tells nobody.
+    expect(told).toEqual([]);
   });
 
   it('003:T145: a hidden package renews, at the end and at the late turn-on', async () => {
@@ -371,6 +390,29 @@ describe('renewals.openAtEnd, the sweep’s step (PR #165 r1 Major 1; kernel.md�
       renewalEnabled: false,
     });
     expect(late?.state).toBe('can_open');
+  });
+});
+
+// 005:T054 (SRS DEC-201): the student is told of a renewal open for payment, whichever path opened it.
+describe('005:T054 renewal_opened', () => {
+  const TOLD = [{ userId: STUDENT, type: 'renewal_opened', payload: { enrollmentId: RENEWAL } }];
+
+  it('at the month’s end: the student, once, naming the new enrollment', async () => {
+    const world = worldOf();
+    await world.openAtEnd();
+    expect(world.told).toEqual(TOLD);
+  });
+
+  it('at the teacher’s late turn-on: the same', async () => {
+    const world = worldOf();
+    await world.openLate({ ...SOURCE, renewalEnabled: false });
+    expect(world.told).toEqual(TOLD);
+  });
+
+  it('with no writer bound the renewal opens all the same', async () => {
+    const world = worldOf({ unbound: true });
+    await expect(world.openAtEnd()).resolves.toBe('renewal_opened');
+    expect(world.told).toEqual([]);
   });
 });
 

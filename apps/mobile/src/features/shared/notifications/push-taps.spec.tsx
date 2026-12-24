@@ -160,6 +160,42 @@ describe('usePushTaps (002:T226)', () => {
     }
   });
 
+  // 005:T054 (SRS DEC-201).
+  it('a weekly-time request opens the enrollment for either role, an opened renewal the student’s', async () => {
+    const teacher: PushTaps = {
+      targets: {
+        session: '/(teacher)/sessions/[id]',
+        timeRequest: '/(teacher)/students/[enrollmentId]',
+      },
+      centre: '/(teacher)/notifications',
+    };
+    const asked = tapOf('time_request_received', { enrollmentId: ENROLLMENT });
+    const renewal = tapOf('renewal_opened', { enrollmentId: ENROLLMENT });
+    listing(asked.item, renewal.item);
+    const { unmount } = await renderHook(() => usePushTaps(teacher), { wrapper });
+    await tap(asked.response);
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(teacher)/students/[enrollmentId]',
+        params: { enrollmentId: ENROLLMENT },
+      }),
+    );
+    await unmount();
+    const again = tapOf('time_request_received', { enrollmentId: ENROLLMENT });
+    listing(again.item, renewal.item);
+    await renderHook(() => usePushTaps(STUDENT), { wrapper });
+    for (const { response } of [again, renewal]) {
+      mockPush.mockReset();
+      await tap(response);
+      await waitFor(() =>
+        expect(mockPush).toHaveBeenLastCalledWith({
+          pathname: '/(student)/enrollments/[id]',
+          params: { id: ENROLLMENT },
+        }),
+      );
+    }
+  });
+
   it('opens the push that started the app, on a cold start', async () => {
     const reminder = tapOf('session_reminder', { sessionId: SESSION });
     listing(reminder.item);

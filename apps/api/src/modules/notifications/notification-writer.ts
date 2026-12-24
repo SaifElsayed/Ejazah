@@ -51,6 +51,10 @@ export const NOTIFICATION_KINDS = [
   'makeup_proposed',
   'makeup_booked',
   'session_time_changed',
+  // 005:T054 (SRS DEC-201): a weekly-time request, told to the party who must answer it; a renewal open
+  // for payment, told to the student.
+  'time_request_received',
+  'renewal_opened',
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];

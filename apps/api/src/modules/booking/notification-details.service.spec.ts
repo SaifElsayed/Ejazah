@@ -276,11 +276,29 @@ describe('what each kind says (002:T248)', () => {
     ['the checkout has ended', { ...held, status: 'cancelled' }, NOW],
   ])('no pay-before once %s', async (_name, read, now) => {
     const { one } = readerOver({ enrollmentsOf: async () => [read] });
-    for (const kind of ['payment_failed', 'programme_offer_received']) {
+    for (const kind of ['payment_failed', 'programme_offer_received', 'renewal_opened']) {
       const said = await one(STUDENT, row(kind), now);
       expect(said?.person).toEqual(TEACHER_PERSON);
       expect(said).not.toHaveProperty('payBy');
     }
+  });
+
+  // 005:T054 (SRS DEC-201): a renewal is paid before its own end, as an offer's rest.
+  it('renewal_opened: the teacher, the subject and pay before', async () => {
+    const { one } = readerOver({ enrollmentsOf: async () => [offered] });
+    await expect(one(STUDENT, row('renewal_opened'))).resolves.toEqual({
+      person: TEACHER_PERSON,
+      ...TERMS,
+      payBy: PAY_BY.toISOString(),
+    });
+  });
+
+  // 005:T054: the request's other party, to either side.
+  it('time_request_received: the other party and the subject only, to each', async () => {
+    const { one } = readerOver({});
+    const kind = 'time_request_received';
+    await expect(one(TEACHER, row(kind))).resolves.toEqual({ person: STUDENT_PERSON, ...TERMS });
+    await expect(one(STUDENT, row(kind))).resolves.toEqual({ person: TEACHER_PERSON, ...TERMS });
   });
 
   it.each(['suspended', 'banned'] as const)('no pay-before to a teacher %s', async (standing) => {

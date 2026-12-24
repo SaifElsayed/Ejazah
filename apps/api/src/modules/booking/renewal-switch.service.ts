@@ -21,6 +21,9 @@
 //     opened, answered `lateOpen: { outcome: 'opened', enrollmentId }`; `late_open_passed` (with the
 //     last instant, `until`) or `time_taken`: refused, nothing written.
 // Every refusal logs one line of ids and the cause (FR-760); every write one line of ids.
+//
+// 005:T054 (SRS DEC-201): the opened renewal's push is queued on an after-commit list of this call's own
+// (`withOutcomeNotices`): a refusal, a rollback and a replay, which runs no effect, queue none.
 import type {
   ProgrammeSetRenewalInput,
   ProgrammeSetRenewalOutput,
@@ -31,6 +34,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import { withOutcomeNotices } from './payment-outcome-notices.port.js';
 import { lockedRenewalSource, type RenewalLockStore, renewalLockStore } from './renewal-locks.js';
 import { writeRenewalSwitch } from './renewals.repository.js';
 import type { Renewals } from './renewals.service.js';
@@ -92,8 +96,12 @@ export function createRenewalSwitch({
 }: RenewalSwitchDependencies): RenewalSwitch {
   return {
     setRenewal: (teacherUserId, { idempotencyKey, ...input }, log) =>
-      idempotency.run(
-        { scope: 'programme.setRenewal', key: idempotencyKey, actorId: teacherUserId, input },
+      withOutcomeNotices(
+        (work) =>
+          idempotency.run(
+            { scope: 'programme.setRenewal', key: idempotencyKey, actorId: teacherUserId, input },
+            work,
+          ),
         async (tx): Promise<ProgrammeSetRenewalOutput> => {
           const ids = { teacherUserId, enrollmentId: input.enrollmentId };
           const seen = await store.sourceOf(tx, input.enrollmentId);

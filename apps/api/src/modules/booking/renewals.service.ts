@@ -102,6 +102,7 @@ import { WEEKLY_TIMES_CAP_SETTING } from './holds.service.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import { blockOf, lessonsFrom, type TeacherWeek, teacherWeekOf } from './offer-stretch.service.js';
 import { gendersDiffer } from './pair-gender.js';
+import type { ProgrammeNotices } from './programme-notices.js';
 import { freezeRenewal, type ProgrammeQuotes } from './programme-quotes.service.js';
 import { type ProgrammeRates, writeOfferTotal } from './programmes.repository.js';
 import { lockedRenewalSource, type RenewalLockStore, renewalLockStore } from './renewal-locks.js';
@@ -330,6 +331,11 @@ export interface RenewalDependencies {
   readonly quotes?: ProgrammeQuotes;
   /** 004:T099: the chat's blocks, carried to the renewed month; none bound, none carried. */
   readonly chatBlocks?: Pick<ChatBlocks, 'carry'>;
+  /**
+   * 005:T054 (SRS DEC-201): the notifications module's writer, on a transaction an after-commit list is
+   * bound to; none bound, the student is not told.
+   */
+  readonly notices?: ProgrammeNotices | undefined;
 }
 
 /** The renewals' info lines: ids and a reason only. */
@@ -347,6 +353,7 @@ export function createRenewals({
   store = { ...renewalReads, insertRenewal },
   quotes,
   chatBlocks,
+  notices,
 }: RenewalDependencies): Renewals {
   const ratesInForce = async (): Promise<ProgrammeRates> => {
     const [share, assessment] = await Promise.all([
@@ -559,6 +566,12 @@ export function createRenewals({
         'A time request was closed at the renewal’s opening',
       );
     }
+    // 005:T054 (SRS DEC-201): the student is told; their account is held by the opening's own locks.
+    await notices?.record(tx, {
+      userId: source.studentUserId,
+      type: 'renewal_opened',
+      payload: { enrollmentId },
+    });
     return enrollmentId;
   };
 

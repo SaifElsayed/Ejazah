@@ -114,7 +114,7 @@ import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError, type FieldIssue } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import type { LivePublisher } from '../../platform/live/live-publisher.js';
+import { type LivePublisher, onList } from '../../platform/live/live-publisher.js';
 import {
   nextMonthSectionDays,
   programmeEnabled,
@@ -160,6 +160,7 @@ import {
   type TeacherWeek,
   teacherWeekOf,
 } from './offer-stretch.service.js';
+import type { ProgrammeNotices } from './programme-notices.js';
 import { moveFirstTime, offerSessionCountOf } from './programmes.repository.js';
 import {
   nextMonthOf,
@@ -426,6 +427,8 @@ export interface TimeRequestDependencies {
   readonly store?: TimeRequestStore;
   /** 006:T060: pricing's quotes; none bound, the next month is shown in pounds as before. */
   readonly quotes?: ProgrammeQuotes;
+  /** 005:T054 (SRS DEC-201): the notifications module's writer; none bound, nobody is told. */
+  readonly notices?: ProgrammeNotices;
 }
 
 type Live = Pick<LivePublisher, 'afterCommit'>;
@@ -688,6 +691,7 @@ class TimeRequests
           { ...ids, requestId, paused, reason: 'sent' },
           'A time request was sent',
         );
+        await this.#tellOther(tx, enrollment, party, live);
         return this.#answered(tx, enrollment, requestId, terms, live);
       },
     );
@@ -1133,6 +1137,7 @@ class TimeRequests
           { ...ids, requestId, kind: input.kind, paused, reason: 'sent' },
           'A time request was sent',
         );
+        await this.#tellOther(tx, enrollment, party, live);
         return this.#answered(tx, enrollment, requestId, terms, live);
       },
     );
@@ -2157,6 +2162,7 @@ class TimeRequests
       { ...ids, requestId, kind: 'next_return', returnsRequestId: swap.id, paused, reason: 'sent' },
       'A time request was sent',
     );
+    await this.#tellOther(tx, enrollment, party, live);
     return this.#answered(tx, enrollment, requestId, terms, live);
   }
 
@@ -2636,6 +2642,25 @@ class TimeRequests
     if (!(await this.#store.closeRequest(tx, request.id, close))) {
       throw new Error('timeRequests: an open request read under its lock did not close');
     }
+  }
+
+  /**
+   * 005:T054 (SRS DEC-201): the push of a request just sent, to the party who must answer it, on the
+   * request's own list. Both accounts are held by `#lockParties`, so its row waits for nothing.
+   */
+  async #tellOther(
+    tx: Transaction,
+    enrollment: RequestEnrollment,
+    sentBy: TimeRequestSender,
+    live: Live,
+  ): Promise<void> {
+    await onList(tx, live, async () =>
+      this.#dependencies.notices?.record(tx, {
+        userId: sentBy === 'student' ? enrollment.teacherUserId : enrollment.studentUserId,
+        type: 'time_request_received',
+        payload: { enrollmentId: enrollment.id },
+      }),
+    );
   }
 
   /** The request as both parties see it, and `enrollment` to both after the commit. */

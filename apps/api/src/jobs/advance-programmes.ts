@@ -291,8 +291,12 @@ export interface ProgrammeSweepDependencies {
   readonly orders: booking.ProgrammeWindowDependencies['orders'];
   /** Payments' `programmeMonthOrdersOf`: a month's orders and whether a card is saved. */
   readonly monthOrders: booking.MonthOrdersOf;
-  /** 006:T079 (SRS DEC-183): the notifications writer, for the teacher's pushes of an awaited offer. */
-  readonly offerNotices?: booking.ProgrammeWindowDependencies['offerNotices'];
+  /**
+   * 006:T079 (SRS DEC-183): the notifications writer, for the teacher's pushes of an awaited offer;
+   * 005:T054 (SRS DEC-201): and the student's of an opened renewal.
+   */
+  readonly offerNotices?: booking.ProgrammeWindowDependencies['offerNotices'] &
+    booking.RenewalDependencies['notices'];
   /** Payments' automatic charge (`createProgrammeCharges`): `record` and `inquire`. */
   readonly charges: Pick<AutomaticCharges, 'record' | 'inquire'>;
 }
@@ -324,6 +328,7 @@ export function programmeSweepOver({
     payee,
     ...(quotes === undefined ? {} : { quotes }),
     ...(chatBlocks === undefined ? {} : { chatBlocks }),
+    notices: offerNotices,
   });
   return {
     page: (after, take) =>
@@ -361,8 +366,12 @@ export function programmeSweepOver({
     inquire: (paymentId) => charges.inquire(paymentId),
     renewals: {
       due: (after, take) => transactions.run((tx) => renewals.due(tx, after, take)),
+      // 005:T054: with an after-commit list of its own, on which the renewal's push waits.
       openAtEnd: (endedEnrollmentId) =>
-        transactions.run((tx) => renewals.openAtEnd(tx, endedEnrollmentId)),
+        booking.withOutcomeNotices(
+          (work) => transactions.run(work),
+          (tx) => renewals.openAtEnd(tx, endedEnrollmentId),
+        ),
       releasesDue: (after, take) => transactions.run((tx) => renewals.releasesDue(tx, after, take)),
       releaseEndedMonth: (enrollmentId) =>
         transactions.run((tx) => renewals.releaseEndedMonth(tx, enrollmentId)),

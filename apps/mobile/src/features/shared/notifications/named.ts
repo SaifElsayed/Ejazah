@@ -195,8 +195,12 @@ export function useRowWords(item: NotificationItem, zone: string, now: Date): Ro
       };
     }
     case 'payment_failed':
+    // 005:T054: paid before its own end, as the offer.
+    case 'renewal_opened':
       return { title: fixed.title, body: payLine() };
     case 'payment_expired':
+    // 005:T054: who sent the request; its times are on the page it opens.
+    case 'time_request_received':
       return { title: fixed.title, body: withName(subject) };
     case 'programme_offer_received':
       return {
