@@ -62,7 +62,8 @@ export const makeupTimesDeleteRefusalCause = z.enum([
 
 /**
  * Why `teacher.slots.create` was refused, as `CONFLICT`'s `details.cause`: the teacher keeps fewer
- * than `makeup_times_minimum` make-up times (Q-7 (a)), each at least as long as the new time (T156).
+ * than `makeup_times_minimum` make-up times (Q-7 (a)), each at least as long as the new time (T156);
+ * `teacher.slots.update` the same, of a time opened again or made longer.
  */
 export const slotsCreateRefusalCause = z.enum(['makeup_times_required']);
 

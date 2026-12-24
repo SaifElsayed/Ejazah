@@ -36,6 +36,16 @@ export function useSlots() {
 const readMakeupTimesAgain = (queries: QueryClient) =>
   queries.invalidateQueries({ queryKey: MAKEUP_TIMES_QUERY_KEY });
 
+/** `save`'s answer; the make-up times read again where it was refused for want of them. */
+async function orReadMakeupTimes(queries: QueryClient, save: Promise<unknown>): Promise<void> {
+  try {
+    await save;
+  } catch (caught: unknown) {
+    if (makeupTimesRequired(caught)) await readMakeupTimesAgain(queries);
+    throw caught;
+  }
+}
+
 export function useSlotActions() {
   const { client } = useApi();
   const queries = useQueryClient();
@@ -43,17 +53,12 @@ export function useSlotActions() {
     () => ({
       /** A new slot, keyed so a retry after a lost answer is one slot. */
       async create(input: SlotsCreateInput): Promise<void> {
-        try {
-          await client.api.teacher.slots.create.mutate(input);
-        } catch (caught: unknown) {
-          if (makeupTimesRequired(caught)) await readMakeupTimesAgain(queries);
-          throw caught;
-        }
+        await orReadMakeupTimes(queries, client.api.teacher.slots.create.mutate(input));
         await queries.invalidateQueries({ queryKey: SLOTS_QUERY_KEY });
       },
       /** A new day, start or length, or the slot disabled or enabled again. */
       async update(input: SlotsUpdateInput): Promise<void> {
-        await client.api.teacher.slots.update.mutate(input);
+        await orReadMakeupTimes(queries, client.api.teacher.slots.update.mutate(input));
         await queries.invalidateQueries({ queryKey: SLOTS_QUERY_KEY });
       },
     }),

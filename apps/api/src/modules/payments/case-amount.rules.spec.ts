@@ -746,6 +746,24 @@ describe('006:T082 the assessment’s fee where the teacher does not go on (DEC-
     });
   });
 
+  // The owner's «موافق عالكل» (2026-12-24): the case said a share here that the release never pays (DEC-119).
+  it('the rest paid, the end that covered the teacher’s suspension is the teacher’s dropout: the sessions left back, 0 to the teacher', () => {
+    const paid = (reason: string, coversSuspension = false) =>
+      inPounds(
+        closed([at(1, 'done'), at(2, 'done')], {
+          orders: [FEE, REST],
+          reason,
+          coversSuspension,
+        }),
+      );
+    expect(paid('admin_ended', true)).toEqual(paid('teacher_ended'));
+    expect(paid('admin_ended', true)).toMatchObject({
+      cause: 'recitation_dropout',
+      release_piasters: EGP(0),
+    });
+    expect(paid('admin_ended')).toMatchObject({ cause: 'direct_end' });
+  });
+
   it.each([
     ['the assessment', [at(1, 'student_no_show')]],
     ['its make-up', [at(1, 'teacher_no_show'), at(6, 'student_no_show', 1)]],

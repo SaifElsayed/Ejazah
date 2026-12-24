@@ -58,7 +58,7 @@ export function SlotEditor({
       await actions.update(change);
       onClose();
     } catch (caught: unknown) {
-      setProblem(slotRefusal(caught));
+      setProblem(slotRefusal(caught, change.durationMinutes ?? slot.durationMinutes));
     } finally {
       setBusy(false);
     }

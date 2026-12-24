@@ -795,6 +795,8 @@ const adminModuleServices = createAdminServices({
   openRequestsRefreeze: {
     refreeze: (tx, credentialId) => ijazahRequests.refreeze(tx, credentialId),
   },
+  // 004:T111 (SRS DEC-194): a make-up and a cancelled session told after an administrator's act.
+  sessionNotices: notificationWriter,
   log,
   // B39 (the notes under T059 and T064; the owner's decision of 2026-11-11): the kernel's idempotency,
   // keyed on the administrator kind's transaction (`runOn`), for `disputes.revise`,

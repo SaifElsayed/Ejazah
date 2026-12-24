@@ -375,6 +375,62 @@ describe('teacher.slots.create and the make-up times (003:T129; Q-7 (a), Q-11 (a
   });
 });
 
+// 003:T156 as extended (the owner's «موافق عالكل», 2026-12-24; SRS DEC-195).
+describe('teacher.slots.update and the make-up times (003:T156)', () => {
+  const SHORT_TIMES = TWO_TIMES.map((time) => ({ ...time, durationMinutes: 30 }));
+  const half = (values: Partial<Stored> = {}) =>
+    stored({ dayOfWeek: 2, startTimeLocal: '09:00:00', durationMinutes: 30, ...values });
+
+  it.each([
+    [
+      'opening a closed hour again',
+      half({ durationMinutes: 60, isActive: false }),
+      { isActive: true },
+    ],
+    ['making an open time longer', half(), { durationMinutes: 60 as const }],
+    [
+      'opening one again longer',
+      half({ isActive: false }),
+      { isActive: true, durationMinutes: 45 as const },
+    ],
+  ])(
+    'refuses %s while fewer than the minimum are as long, writes nothing and logs one line',
+    async (_name, slot, change) => {
+      const { service, events } = world({ slots: [slot], makeupTimes: SHORT_TIMES });
+      const { log, lines } = recordingLog();
+      await expect(service.update(TEACHER, { slotId: slot.id, ...change }, log)).rejects.toEqual(
+        conflict('makeup_times_required'),
+      );
+      expect(events.filter((event) => event.startsWith('update'))).toEqual([]);
+      expect(lines.map(({ fields }) => fields)).toEqual([
+        {
+          teacherUserId: TEACHER,
+          slotId: slot.id,
+          errorCode: 'CONFLICT',
+          reason: 'makeup_times_required',
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ['moving an open hour', half({ durationMinutes: 60 }), { startTimeLocal: '12:00' }],
+    ['making it shorter', half({ durationMinutes: 60 }), { durationMinutes: 45 as const }],
+    ['closing it', half({ durationMinutes: 60 }), { isActive: false }],
+    [
+      'making a closed one longer, still closed',
+      half({ isActive: false }),
+      { durationMinutes: 60 as const },
+    ],
+    ['opening one again as long as they are', half({ isActive: false }), { isActive: true }],
+  ])('takes %s', async (_name, slot, change) => {
+    const { service } = world({ slots: [slot], makeupTimes: SHORT_TIMES });
+    await expect(
+      service.update(TEACHER, { slotId: slot.id, ...change }, LOG),
+    ).resolves.toMatchObject(change);
+  });
+});
+
 describe('teacher.slots.create (FR-313, FR-317, R-206)', () => {
   it("stores the teacher's zone at creation and the local start, and answers the slot free", async () => {
     const { service, slots, keyed } = world({ zones: { [TEACHER]: 'Asia/Riyadh' } });

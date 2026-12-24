@@ -80,6 +80,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError, type ErrorCode } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { Logger } from '../../platform/logging/logger.js';
+import { rulingRevisionHours } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { readSlot } from '../catalog/index.js';
 import { displayNamesOf } from '../identity/index.js';
@@ -92,7 +93,11 @@ import { type EnrollmentPricing, enrollmentPricingOf } from '../pricing/index.js
 import type { NotHeldClaim } from './assessment-not-held.port.js';
 import { notHeldAgreedOf } from './assessment-not-held.service.js';
 import { requestedViewOf } from './cancellation.service.js';
-import { DISPUTE_WINDOW_SETTING, disputeWindowHours } from './completion.service.js';
+import {
+  DISPUTE_WINDOW_SETTING,
+  disputeWindowHours,
+  RULING_REVISION_SETTING,
+} from './completion.service.js';
 import type {
   EnrollmentEventEntry,
   EnrollmentPageFilter,
@@ -103,6 +108,9 @@ import { isCorrectable } from './outcome-correction.js';
 import { type SessionProgress, sessionProgress } from './progress.js';
 import { answerClosesAt, bookingRetriedUntil } from './remedy-deadlines.js';
 import { heldTimesOf, weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
+import type { ShareReleases } from './ruling-revision.port.js';
+import { type AdminSettledSession, adminSettledSessionsOf } from './ruling-revision.repository.js';
+import { type RevisionHours, shareReleasedOn } from './ruling-revision-window.js';
 import { TIME_FREEING_STATUSES } from './sessions.repository.js';
 
 /** 003:T131: the statuses that free a session's time: such a make-up never started. */
@@ -188,6 +196,8 @@ export interface SessionsMonitorStore {
     tx: Transaction,
     slotId: string,
   ): Promise<{ readonly startTimeLocal: string; readonly dayOfWeek: number } | null>;
+  /** 004:T113: the enrollment's sessions whose outcome an administrator settled, and when. */
+  adminSettledOf(tx: Transaction, enrollmentId: string): Promise<readonly AdminSettledSession[]>;
 }
 
 /** The store over sessions' queries and the owners' entries (R-API-6). */
@@ -204,6 +214,7 @@ export const sessionsMonitorStore: SessionsMonitorStore = {
   sessionsEverDisputedAmong,
   pricingOf: enrollmentPricingOf,
   slotOf: readSlot,
+  adminSettledOf: adminSettledSessionsOf,
 };
 
 export interface SessionsMonitor {
@@ -362,6 +373,7 @@ export function createSessionsMonitor({
   log,
   clock = clockTimestamp,
   store = sessionsMonitorStore,
+  releases,
 }: {
   readonly enrollments: Pick<
     EnrollmentSide,
@@ -372,7 +384,32 @@ export function createSessionsMonitor({
   /** The database's clock on the call's transaction. */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: SessionsMonitorStore;
+  /** 004:T113: payments' releases, as the correction reads them (`ruling-revision.port.ts`). */
+  readonly releases?: ShareReleases;
 }): SessionsMonitor {
+  /** 004:T113: per session, what the correction's hours after a settlement ask; none unbound. */
+  const settledOf = async (
+    tx: Transaction,
+    { enrollmentId, status }: EnrollmentPageItem,
+    window: RevisionHours,
+  ) => {
+    if (releases === undefined) return { hours: window, of: () => ({}) };
+    const [settled, released, revisionHours] = await Promise.all([
+      store.adminSettledOf(tx, enrollmentId),
+      releases.releasesOf(tx, [enrollmentId]),
+      settings.read(RULING_REVISION_SETTING, rulingRevisionHours),
+    ]);
+    const settledAt = new Map(settled.map(({ id, adminSettledAt }) => [id, adminSettledAt]));
+    return {
+      hours: { ...window, rulingRevisionHours: revisionHours },
+      of: ({ id, endsAt }: { readonly id: string; readonly endsAt: Date }) => ({
+        ruledAt: settledAt.get(id) ?? null,
+        enrollmentRunning: status === 'confirmed',
+        shareReleased: shareReleasedOn(released, { scheduledEndAt: endsAt }, window),
+      }),
+    };
+  };
+
   /** Of a batch, the enrollments whose parties match every name searched, priced in the country. */
   const matching = async (
     tx: Transaction,
@@ -603,6 +640,7 @@ export function createSessionsMonitor({
         // T082 (Q-O1 (a)): the panel's `{days}` for a direct end's hold.
         windowDays(ENROLLMENT_RESTORE_WINDOW_SETTING),
       ]);
+      const settled = await settledOf(tx, item, { disputeWindowHours: windowHours });
       const { summary } = (await summariesOf(tx, [item], () => sessions, now))(item);
       // T073 (Q4 (a)): one closing, read as step 1 reads it, for both fields. The window is read only
       // when a closing needs it, through the one function with the closing's kind: the hold's end,
@@ -663,8 +701,9 @@ export function createSessionsMonitor({
               // 003:T131 (Q-8d (a)): until its make-up's own start, never from the offer.
               makeupStartsAt: makeupStartsAt.get(session.id) ?? null,
               everDisputed: disputed.has(session.id),
+              ...settled.of(session),
             },
-            { now, disputeWindowHours: windowHours },
+            { now, ...settled.hours },
           ),
           ...(session.remedy === null
             ? {}

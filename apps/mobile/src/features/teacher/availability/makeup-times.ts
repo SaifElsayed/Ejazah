@@ -61,7 +61,7 @@ const causeOf = (error: unknown): string | undefined =>
 
 const REQUIRED: SlotsCreateRefusalCause = 'makeup_times_required';
 
-/** Whether `teacher.slots.create` was refused while the teacher keeps fewer than the minimum. */
+/** Whether a weekly slot's save was refused while the teacher keeps fewer than the minimum. */
 export function makeupTimesRequired(error: unknown): boolean {
   return errorCodeOf(error) === 'CONFLICT' && causeOf(error) === REQUIRED;
 }
@@ -82,13 +82,11 @@ const SLOT_WORDS: Readonly<Record<string, MessageKey>> = {
 
 /**
  * The words for a refused weekly slot, new or edited (T022; 003:T132; 006:T077); T156: `minutes`, the
- * length a new one was asked with.
+ * length it was saved with.
  */
-export function slotRefusal(error: unknown, minutes?: number): ErrorMessage {
+export function slotRefusal(error: unknown, minutes: number): ErrorMessage {
   if (makeupTimesRequired(error)) {
-    return minutes === undefined
-      ? { key: 'teacher.makeupTimes.required.text' }
-      : { key: 'teacher.makeupTimes.required.length', values: { minutes } };
+    return { key: 'teacher.makeupTimes.required.length', values: { minutes } };
   }
   if (overlapsTimeInUse(error)) return { key: 'teacher.availability.editor.error.timeInUse' };
   const said = SLOT_WORDS[errorCodeOf(error) ?? ''];

@@ -428,7 +428,15 @@ const jobs: readonly Job[] = [
   // The remedies' sweep (T028 of specs/004-sessions, FR-462 to FR-464), every minute: each session owed
   // a make-up offered its remedy once its outcome is final, frozen remedies offered again, and the
   // completion check, which an open student_suspended or admin_cancellation case holds (Q3 (a)).
-  advanceRemedies({ database, settings, enrollments: enrollmentSide, completion, log }),
+  // 004:T111 (SRS DEC-194): each make-up offered or booked by it is told.
+  advanceRemedies({
+    database,
+    settings,
+    enrollments: enrollmentSide,
+    completion,
+    notices: notificationWriter,
+    log,
+  }),
   // The chat purge (T039 of specs/004-sessions, FR-492), daily: each ended enrollment's chat once its
   // last disputable session's window and `chat_retention_days` have passed and nothing is open on
   // it, under its lock; the files removed after the commit and retried by the next run.

@@ -91,8 +91,9 @@ const HANDED_FROM: Readonly<Record<RemedyCaseReason, readonly RemedyStatus[]>> =
   makeup_refused: ['proposed', 'awaiting_choice'],
   // 003:T131 (item 7 (c)): a held remedy, its make-up withdrawn until the ruling, as an open one.
   admin_opened_for_student: ['awaiting_choice', 'proposed', 'counter_proposed', 'frozen', 'held'],
-  // 004:T091 (B2 (a)): the remedy its offer has just written, `proposed`.
-  no_free_makeup_time: ['proposed'],
+  // 004:T091 (B2 (a)): the remedy its offer has just written, `proposed`; 004:T112: and one whose times
+  // were all gone by its deadline.
+  no_free_makeup_time: ['proposed', 'awaiting_choice'],
 };
 
 /**

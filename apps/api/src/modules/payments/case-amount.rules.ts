@@ -415,7 +415,9 @@ export function caseAmountOf(facts: CaseAmountFacts): CaseAmount | undefined {
   }
   const consumed = sequencesIn(sessions, CONSUMED);
   const untaken = values.untaken(consumed);
-  if (cause === 'teacher_dropout') {
+  // 003:T125 (SRS DEC-85, DEC-119): the suspension covered by the administration's end is a dropout here
+  // too, as the release reads it (`closingCauseIn`).
+  if (cause === 'teacher_dropout' || coveredSuspension) {
     return {
       cause: 'recitation_dropout',
       refund: untaken.amount,

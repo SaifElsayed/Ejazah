@@ -72,6 +72,8 @@ const SETTINGS: Readonly<Record<string, number>> = {
   admin_list_page_size: 2,
   repeated_absence_flag_count: 5,
   dispute_window_hours: 72,
+  // 004:T113 (rule d): read only with payments' releases bound.
+  ruling_revision_hours: 24,
   enrollment_restore_window_days: 7,
   // T070: a ban's or a revocation's hold.
   ban_restore_window_days: 3,
@@ -135,6 +137,10 @@ interface WorldOptions {
   readonly pricing?: ReadonlyMap<string, EnrollmentPricing>;
   // B-FA lane x (Q-a1): the programme's assessment, none unless a case sets it.
   readonly assessment?: Awaited<ReturnType<EnrollmentSide['assessmentOf']>>;
+  /** 004:T113: the sessions an administrator settled, and when. */
+  readonly settled?: ReadonlyMap<string, Date>;
+  /** 004:T113: payments' releases; unbound unless a case gives them. */
+  readonly releases?: readonly { readonly dueAt: Date; readonly markedAt: Date | null }[];
 }
 
 function world(options: WorldOptions = {}) {
@@ -231,6 +237,13 @@ function world(options: WorldOptions = {}) {
         ? { startTimeLocal: '19:00:00', dayOfWeek: 2 }
         : { startTimeLocal: '14:00:00', dayOfWeek: 0 };
     },
+    adminSettledOf: async () =>
+      (options.sessions ?? []).flatMap(({ id: sessionId, endsAt }) => {
+        const adminSettledAt = options.settled?.get(sessionId);
+        return adminSettledAt === undefined
+          ? []
+          : [{ id: sessionId, scheduledEndAt: endsAt, adminSettledAt }];
+      }),
   };
   const settings: SettingsReader = {
     read: async (key, schema) => {
@@ -248,9 +261,40 @@ function world(options: WorldOptions = {}) {
     } as unknown as Parameters<typeof createSessionsMonitor>[0]['log'],
     clock: async () => NOW,
     store,
+    ...(options.releases === undefined
+      ? {}
+      : { releases: { releasesOf: async () => options.releases ?? [] } }),
   });
   return { monitor, pages, asked, logged };
 }
+
+// 004:T113 (SRS DEC-196): the button as `sessions.review.revise` admits it. The session ended on
+// 11-03 at 13:00Z, its dispute window closed on 11-06; it is 11-10 12:00Z.
+describe('sessions.monitor.get’s correctable after an administrator’s settlement (T113)', () => {
+  const DUE = new Date('2026-11-06T13:00:00Z');
+  const RECENT = new Date('2026-11-09T12:00:01Z');
+  const correctable = async (settledAt: Date, more: WorldOptions = {}) => {
+    const { monitor } = world({
+      pages: [item(1)],
+      sessions: [session(1, '2026-11-03', 'done')],
+      settled: new Map([[id(1), settledAt]]),
+      releases: [],
+      ...more,
+    });
+    return (await monitor.get(tx, ADMIN, { enrollmentId: id(1) })).sessions[0]?.correctable;
+  };
+
+  it('is offered for the hours after it, and not from their end', async () => {
+    expect(await correctable(RECENT)).toBe(true);
+    expect(await correctable(new Date('2026-11-09T12:00:00Z'))).toBe(false);
+  });
+
+  it('is not offered once the enrollment ended or a share counting the session was marked paid', async () => {
+    expect(await correctable(RECENT, { pages: [item(1, { status: 'completed' })] })).toBe(false);
+    expect(await correctable(RECENT, { releases: [{ dueAt: DUE, markedAt: DUE }] })).toBe(false);
+    expect(await correctable(RECENT, { releases: [{ dueAt: DUE, markedAt: null }] })).toBe(true);
+  });
+});
 
 describe('sessions.monitor.list (T024, FR-479, FR-451)', () => {
   it('reads one page, names the parties (a deleted one unnamed), and derives progress, the count, the mark and the next session', async () => {

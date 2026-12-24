@@ -454,6 +454,28 @@ describe('SlotEditor', () => {
     }
   });
 
+  // 003:T156 (SRS DEC-195): a time made longer needs its make-up times as a new one does.
+  it('names the length where a longer time has too few make-up times, and stays open', async () => {
+    listed([SUN_FREE]);
+    mockApi.api.teacher.slots.update.mutate.mockRejectedValue(
+      apiError('CONFLICT', [{ path: 'cause', code: 'makeup_times_required' }]),
+    );
+    await renderIn('rtl', withQueries(() => <Availability />)());
+    await screen.findByText(ar('teacher.availability.title'));
+    await waitFor(() => expect(slotButton('rtl', SUN_FREE)).toBeTruthy());
+    await fireEvent.press(slotButton('rtl', SUN_FREE));
+    await fireEvent.press(
+      await screen.findByRole('radio', {
+        name: ar('teacher.availability.editor.durationOption', { minutes: 60 }),
+      }),
+    );
+    await fireEvent.press(save('rtl'));
+    expect(
+      await screen.findByText(ar('teacher.makeupTimes.required.length', { minutes: 60 })),
+    ).toBeTruthy();
+    expect(screen.getByText(ar('teacher.availability.editor.title'))).toBeTruthy();
+  });
+
   it('says any other refusal as the generic failure', async () => {
     listed([]);
     mockApi.api.teacher.slots.create.mutate.mockRejectedValue(apiError('INTERNAL'));

@@ -224,6 +224,9 @@ export function createDisputeQueue({
         telemetry: await telemetry.of(tx, session),
         chatAvailable: dispute.status === 'open',
         revisable: view.revisable,
+        ...(view.revisableUntil === undefined
+          ? {}
+          : { revisableUntil: view.revisableUntil.toISOString() }),
         revisions: view.revisions.map(({ outcomeBefore, outcomeAfter, revisedAt }) => ({
           outcomeBefore,
           outcomeAfter,

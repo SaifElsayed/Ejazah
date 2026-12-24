@@ -76,13 +76,10 @@ describe('makeupTimesRequired', () => {
 
 // 003:T156 (SRS DEC-195).
 describe('slotRefusal over the make-up times', () => {
-  it('names the length a new time was asked with, and none on an edit', () => {
+  it('names the length the time was saved with', () => {
     expect(slotRefusal(conflict('makeup_times_required'), 60)).toEqual({
       key: 'teacher.makeupTimes.required.length',
       values: { minutes: 60 },
-    });
-    expect(slotRefusal(conflict('makeup_times_required'))).toEqual({
-      key: 'teacher.makeupTimes.required.text',
     });
   });
 });

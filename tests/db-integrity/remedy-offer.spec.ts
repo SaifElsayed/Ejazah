@@ -15,7 +15,8 @@
 //     and no free make-up time at all, a Teacher-No-Show's remedy is recorded against the teacher
 //     (`teacher_absent_none_free` on a make-up times row) and handed in the offer's transaction to
 //     one open `no_free_makeup_time` case, which the teacher's record lists; 004:T112: a Both-No-Show's
-//     goes to the same case, against nobody, and a second offer writes nothing more;
+//     goes to the same case, against nobody, and a second offer writes nothing more; a remedy offered on
+//     make-up times all gone by its deadline goes to it too, at the deadline;
 //   - P1: `checkout.hold` against the offer for the same teacher and student, each holding its first
 //     path after its first lock until the other is seen waiting, in both orders: no deadlock, and the
 //     hold's session and the proposal never on the same time.
@@ -35,6 +36,7 @@ import {
   createCompletion,
   createRemedyAdvance,
   createRemedyOffer,
+  createRemedyWindows,
   makeupFallbacksOf,
   remedyAdvanceStore,
   remedyOfferStore,
@@ -59,7 +61,7 @@ import {
   settings as worldSettings,
   type World,
 } from './confirmation-world';
-import { connectAsApplication, type Db } from './harness';
+import { connectAsApplication, type Db, insertRow } from './harness';
 
 // 005:T016 (rule d): the payment and cancellation pushes' port, which records nothing here.
 const NO_PUSH = { record: async () => undefined };
@@ -690,5 +692,61 @@ describe('a Teacher-No-Show with no free make-up time at all (004:T091, B2 (a))'
     expect(
       await database.$transaction((tx) => completion.completeIfDue(tx, confirmed.enrollmentId)),
     ).toBe(true);
+  });
+
+  // 004:T112 as extended (the owner's «موافق عالكل», 2026-12-24): offered while times were free, none left
+  // when the student's days to pick end.
+  it('a remedy offered on make-up times that are all gone by its deadline goes to the case then, once', async () => {
+    const confirmed = await confirmedWorld();
+    for (const day of [0, 3]) {
+      await insertRow(watcher, 'makeup_times', {
+        teacher_user_id: confirmed.teacherId,
+        day_of_week: day,
+        start_time_local: '20:00:00',
+        duration_minutes: 60,
+        timezone: CAIRO,
+        updated_at: NOW,
+      });
+    }
+    const sessionId = await sessionNumbered(confirmed.enrollmentId, 4);
+    await setSession(sessionId, 'teacher_no_show');
+    expect(
+      await database.$transaction((tx) => offerOff(WINDOW_CLOSES).offer(tx, sessionId)),
+    ).not.toBeNull();
+    const offered = await database.sessionRemedy.findUniqueOrThrow({
+      where: { sessionId },
+      select: { id: true, status: true, placement: true, choiceClosesAt: true },
+    });
+    expect(offered).toMatchObject({ status: 'proposed', placement: 'makeup_times' });
+    await watcher.query('UPDATE makeup_times SET deleted_at = now() WHERE teacher_user_id = $1', [
+      confirmed.teacherId,
+    ]);
+
+    const windowsOff = (at: Date) =>
+      createRemedyWindows({
+        transactions: transactionsOver(database),
+        enrollments: createEnrollmentSide({ settings: OFF, now: () => at }),
+        settings: OFF,
+        clock: async () => at,
+        log: SILENT,
+      });
+    const before = new Date(addSeconds(offered.choiceClosesAt, -1));
+    expect(await windowsOff(before).bookAtChoiceEnd(offered.id)).toBe('not_due');
+    const windows = windowsOff(offered.choiceClosesAt);
+    expect(await windows.bookAtChoiceEnd(offered.id)).toBe('handed_off');
+    expect(await windows.bookAtChoiceEnd(offered.id)).toBe('not_due');
+
+    const remedy = await database.sessionRemedy.findUniqueOrThrow({
+      where: { sessionId },
+      select: { status: true, kind: true, fallbackReason: true, caseId: true },
+    });
+    expect(remedy).toMatchObject({ status: 'refund_case', kind: 'makeup', fallbackReason: null });
+    expect(
+      await database.dispute.findMany({
+        where: { enrollmentId: confirmed.enrollmentId },
+        select: { id: true, reason: true, status: true },
+      }),
+    ).toEqual([{ id: remedy.caseId, reason: 'no_free_makeup_time', status: 'open' }]);
+    expect(await eventKinds(sessionId)).toEqual(['remedy_offered', 'remedy_handed_to_case']);
   });
 });

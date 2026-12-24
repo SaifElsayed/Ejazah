@@ -2029,24 +2029,28 @@ describe('advance-remedies: a make-up times remedy at its deadline (003:T130; Q-
 
   // 004:T091 (SRS DEC-111's fallback behind `makeup_end_placement_enabled`; R7 (a)): off, the
   // window's end books the nearest free occurrence, past the horizon included (the reading's); with
-  // none free at all nothing is placed on the weekly time: one warn line, the next run tries again.
-  it('the end placement off, none free at all: nothing placed or booked, one warn line, retried next run', async () => {
+  // none free at all nothing is placed on the weekly time: 004:T112 (SRS DEC-195), the administration's
+  // case, one info line, nothing told to error tracking.
+  it('the end placement off, none free at all: nothing placed or booked, handed to the case, one info line', async () => {
     timeOutcome = 'none_free';
     timeEndPlacementOff = true;
     deadlineWeek = '2026-11-15';
-    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('refused');
+    expect(await windows().bookAtChoiceEnd(REMEDY)).toBe('handed_off');
     expect(calls.some(([name]) => name === 'proposalAt')).toBe(false);
     expect(calls.some(([name]) => name === 'placeOnProposalAtDeadline')).toBe(false);
     expect(booked).toEqual([]);
     expect(remedy?.placement).toBe('makeup_times');
-    expect(linesAt('warn')).toEqual([
+    expect(handedOff).toEqual([{ remedyId: REMEDY, reason: 'no_free_makeup_time' }]);
+    expect(linesAt('warn')).toEqual([]);
+    expect(linesAt('info')).toEqual([
       {
         remedyId: REMEDY,
         sessionId: SESSION,
         enrollmentId: ENROLLMENT,
-        reason: 'no_free_makeup_time',
+        action: 'no_free_makeup_time',
       },
     ]);
+    expect(reported).toEqual([]);
   });
 
   it('guard: an ordinary remedy with none free is still placed on the weekly time', async () => {

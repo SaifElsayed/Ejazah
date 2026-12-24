@@ -138,6 +138,9 @@ describe('the refund hand-off (T030, FR-467, SC-410)', () => {
     ['counter_unanswered', 'counter_proposed', 'counter_proposed', 'refund'],
     ['makeup_refused', 'proposed', 'proposed|awaiting_choice', 'makeup'],
     ['makeup_refused', 'awaiting_choice', 'proposed|awaiting_choice', 'makeup'],
+    // 004:T112: no time was free at the offer, or none was left at the deadline.
+    ['no_free_makeup_time', 'proposed', 'proposed|awaiting_choice', 'makeup'],
+    ['no_free_makeup_time', 'awaiting_choice', 'proposed|awaiting_choice', 'makeup'],
     // 003:T131 (the owner's «موافق» on item 7 (c), 2026-11-29): the student's manual case takes a held
     // remedy too, its make-up withdrawn by the teacher's dispute.
     [
