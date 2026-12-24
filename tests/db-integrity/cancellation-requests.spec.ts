@@ -115,6 +115,9 @@ const SEEDED: Record<string, unknown> = {
   makeup_counter_answer_hours: 72,
   // 004:T090: the move request's notice, lead, week and switch.
   ...MOVE_REQUEST_SEEDED,
+  // T114: no time to answer here, so a request is sent seconds before its lapse; the sending's own
+  // bound is `move-requests.spec.ts`'s.
+  move_request_answer_hours: 0,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const log = createLogger({ level: 'fatal' });

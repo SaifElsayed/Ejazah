@@ -362,6 +362,41 @@ describe('CancellationPanel: when the move request is not offered (T090)', () =>
     expect(mockRequest).not.toHaveBeenCalled();
   });
 
+  // 004:T114 (SRS DEC-197): the button off for a screen reader too, its line saying why.
+  it.each([
+    ['too_late', undefined],
+    ['weekly_limit', '2026-11-20T07:00:00.000Z'],
+    ['feature_off', undefined],
+  ] as const)('says why it is off: %s, on both phones', async (unavailable, nextRequestAt) => {
+    mockMoveOptions.mockResolvedValue(
+      moveOptions({
+        available: false,
+        options: [],
+        unavailable,
+        ...(nextRequestAt === undefined ? {} : { nextRequestAt }),
+      }),
+    );
+    answering(session());
+    for (const viewer of ['student', 'teacher'] as const) {
+      await inBothDirections(ui(viewer), async (_rendered, direction) => {
+        const lines = {
+          too_late: () => said(direction, 'session.cancellation.tooLate'),
+          feature_off: () => said(direction, 'session.cancellation.refused.off'),
+          weekly_limit: () =>
+            said(direction, 'session.cancellation.weeklyLimit', {
+              when: said(direction, 'common.format.dateTime', {
+                date: formatWeekdayDate(nextRequestAt ?? '', DUBAI, localeOf(direction)),
+                time: formatTime(nextRequestAt ?? '', DUBAI, localeOf(direction)),
+              }),
+            }),
+        };
+        expect(await screen.findByText(lines[unavailable]())).toBeTruthy();
+        expect(isDisabled(button(direction, 'session.cancellation.request'))).toBe(true);
+        expect(screen.queryByText(said(direction, 'session.cancellation.unavailable'))).toBeNull();
+      });
+    }
+  });
+
   it('hides the action while the switch is off, yet still shows a request already sent', async () => {
     mockPublicConfig.mockResolvedValue({ moveRequest: false } as PublicConfig);
     answering(session());

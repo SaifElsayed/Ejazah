@@ -1386,7 +1386,9 @@
         "pending": "{old} → {new}. If there is no answer before {lapse}, it stays at its time.",
         "stays": "The session of {date} stays at its time, {time}.",
         "lapse": "If there is no answer before {lapse}, it stays at its time."
-      }
+      },
+      "tooLate": "The time to ask to move this session has passed.",
+      "weeklyLimit": "You have sent a move request this week. You can send another from {when}."
     },
     "dispute": {
       "form": {

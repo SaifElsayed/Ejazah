@@ -1386,7 +1386,9 @@
         "pending": "{old} ← {new}. إن لم {gender, select, female {تردّ} other {يردّ}} قبل {lapse} تبقى في موعدها.",
         "stays": "تبقى حلقة {date} في موعدها {time}.",
         "lapse": "إن لم {gender, select, female {تردّ} other {يردّ}} قبل {lapse} تبقى في موعدها."
-      }
+      },
+      "tooLate": "فات وقت طلب النقل لهذه الحلقة.",
+      "weeklyLimit": "أرسلت طلب نقل هذا الأسبوع. يمكنك إرسال طلب آخر من {when}."
     },
     "dispute": {
       "form": {
