@@ -599,4 +599,8 @@ export { assessmentFeeKeptOf, assessmentFeeStandsOf } from './checkout.repositor
 
 // 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
 // 006:T082: the student's page of an enrollment the teacher ended (`programme.get`).
-export { assessmentFeeReviewOf, readPayableReleaseQueue } from './share-release.service.js';
+export {
+  assessmentFeeReviewOf,
+  feeLeftByDropoutOf,
+  readPayableReleaseQueue,
+} from './share-release.service.js';

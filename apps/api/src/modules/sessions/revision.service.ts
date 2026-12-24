@@ -343,7 +343,13 @@ export function createRevisions({
     await settleAndTell(
       tx,
       store.withdrawal,
-      { sessionId, enrollmentId, outcome: input.outcome, at: window.now },
+      {
+        sessionId,
+        enrollmentId,
+        outcome: input.outcome,
+        at: window.now,
+        by: { adminId, reason: input.reason },
+      },
       session,
       { live, log },
     );
@@ -415,7 +421,13 @@ export function createRevisions({
     await settleAndTell(
       tx,
       store.withdrawal,
-      { sessionId, enrollmentId, outcome: input.outcome, at: window.now },
+      {
+        sessionId,
+        enrollmentId,
+        outcome: input.outcome,
+        at: window.now,
+        by: { adminId, reason: input.reason },
+      },
       session,
       { live, log },
     );

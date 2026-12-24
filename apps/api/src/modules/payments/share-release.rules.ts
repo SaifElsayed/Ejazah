@@ -683,16 +683,57 @@ function closingCauseIn(
  * to be paid now: its ijazah enrollment was closed by the teacher's dropout, which releases nothing
  * more, or a matter is open on it. Never the excused one, the administrator's own decision on such a
  * case, due at once (FR-762).
+ *
+ * 004:T113 (SRS DEC-196; PR #188's first review, finding 2): and a half written on a ruling corrected
+ * since, while the enrollment runs with fewer than half of its sessions delivered, or with the dispute
+ * window of the one that reaches it again still open (`halfStanding`). Once the enrollment is over its
+ * end's release takes the half off as given, so the half is paid.
  */
 export function withheldBy(
   facts: ReleaseFacts,
   milestone: ShareReleaseMilestone,
-): 'withdrawn' | 'waits_for_case' | undefined {
+  { windowHours, now }: PlanAt,
+): 'withdrawn' | 'waits_for_case' | 'half_not_reached' | undefined {
   if (milestone === 'dropout_excused') return undefined;
   if (facts.enrollment.track === 'ijazah_track' && closingCauseIn(facts) === 'teacher_dropout') {
     return 'withdrawn';
   }
-  return facts.caseOpen ? 'waits_for_case' : undefined;
+  if (facts.caseOpen) return 'waits_for_case';
+  if (milestone !== 'ijazah_half' || facts.enrollment.status !== 'confirmed') return undefined;
+  const { reached, dueAt } = halfStanding(facts, windowHours);
+  return reached && dueAt !== undefined && dueAt <= now ? undefined : 'half_not_reached';
+}
+
+/**
+ * The ijazah half as the sessions stand: whether it is reached, and when the dispute window of the
+ * session that reaches it, or would, closes. 006:T027 (FR-749, Q-6 (a)): a programme's half counts the
+ * offer's sessions only, the assessment (session 1 and its make-ups) never; one with no assessment
+ * counts all of its own.
+ */
+export function halfStanding(
+  facts: OrdersOfEnrollment & Pick<ReleaseFacts, 'enrollment' | 'sessions'>,
+  windowHours: number,
+): { readonly reached: boolean; readonly dueAt: Date | undefined } {
+  const { enrollment, sessions } = facts;
+  const assessed = isProgramme(facts) && assessmentSessionIn(sessions);
+  const delivered = sessions
+    .filter(({ outcome }) => outcome !== undefined && DELIVERED.has(outcome))
+    .filter((one) => !assessed || valuedSequence(one) !== 1)
+    .toSorted((a, b) => a.endsAt.getTime() - b.endsAt.getTime());
+  const offerCount = assessed ? enrollment.sessionCount - 1 : enrollment.sessionCount;
+  const reached = halfReached(delivered.length, offerCount);
+  const needed = halfCount(offerCount);
+  const halfSequence = assessed ? needed + 1 : needed;
+  const session = reached
+    ? delivered[needed - 1]
+    : sessions.find(({ sequenceNumber }) => sequenceNumber === halfSequence);
+  return {
+    reached,
+    dueAt:
+      session === undefined
+        ? undefined
+        : new Date(addHours(session.endsAt, halfWindowHours(windowHours))),
+  };
 }
 
 /**
@@ -701,17 +742,26 @@ export function withheldBy(
  * student missed the assessment, DEC-85), or the request that names the fee itself (DEC-183).
  */
 export function feeAskedBackBy(facts: ReleaseFacts): string | undefined {
-  const { enrollment, orders, sessions, caseReasons } = facts;
-  const onlyAssessment = orders.every(({ kind }) => kind === 'assessment');
-  if (!onlyAssessment) return undefined;
-  if (caseReasons.includes(FEE_REQUEST)) return FEE_REQUEST;
-  const back = enrollment.track === 'ijazah_track' || assessmentGoesBack(orders, sessions);
-  if (!back || closingCauseIn(facts) !== 'teacher_dropout') return undefined;
-  return closingRelease(caseReasons)?.reason;
+  const onlyAssessment = facts.orders.every(({ kind }) => kind === 'assessment');
+  if (onlyAssessment && facts.caseReasons.includes(FEE_REQUEST)) return FEE_REQUEST;
+  return dropoutAskingFeeBack(facts);
 }
 
-/** 006:T079: the case the administration's close opens for the assessment's fee (booking's). */
-const FEE_REQUEST = 'assessment_refund_request';
+/** The teacher's dropout that asks the assessment's fee back whole, its case's reason, or undefined. */
+export function dropoutAskingFeeBack(facts: ReleaseFacts): string | undefined {
+  const { enrollment, orders, sessions, caseReasons } = facts;
+  if (!orders.every(({ kind }) => kind === 'assessment')) return undefined;
+  const back = enrollment.track === 'ijazah_track' || assessmentGoesBack(orders, sessions);
+  if (!back || closingCauseIn(facts) !== 'teacher_dropout') return undefined;
+  return closingReasonIn(caseReasons);
+}
+
+/** The reason that closed the enrollment, of its cases' (`CLOSE_RELEASES`). */
+export const closingReasonIn = (caseReasons: readonly string[]): string | undefined =>
+  closingRelease(caseReasons)?.reason;
+
+/** 006:T079: the case that asks for the assessment's fee itself (booking's). */
+export const FEE_REQUEST = 'assessment_refund_request';
 
 /** When the releases are planned, and the dispute window then. */
 export interface PlanAt {
@@ -857,26 +907,14 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
   }
 
   if (live && enrollment.track === 'ijazah_track' && (programme?.continued ?? true)) {
-    // 006:T027 (FR-749, Q-6 (a)): a programme's half counts the offer's sessions only, the
-    // assessment (session 1 and its make-ups) never; one with no assessment counts all of its own.
-    const assessed = programme !== undefined && assessmentSessionIn(sessions);
-    const delivered = sequencesOf(DELIVERED)
-      .filter((one) => !assessed || valuedSequence(one) !== 1)
-      .toSorted((a, b) => a.endsAt.getTime() - b.endsAt.getTime());
-    const offerCount = assessed ? enrollment.sessionCount - 1 : enrollment.sessionCount;
-    const reached = halfReached(delivered.length, offerCount);
-    const needed = halfCount(offerCount);
-    const halfSequence = assessed ? needed + 1 : needed;
-    const halfSession = reached
-      ? delivered[needed - 1]
-      : sessions.find(({ sequenceNumber }) => sequenceNumber === halfSequence);
+    const { reached, dueAt: halfDueAt } = halfStanding(facts, windowHours);
     const half_piasters =
       programme === undefined
         ? teacherShare(order.share_piasters, order.halfPercent ?? 0)
         : programmeHalf(programme, [...written.values()]);
     // Completed short of the half: no half is owed, and the end owes the whole rest.
     if (!(completed && !reached)) {
-      owe('ijazah_half', half_piasters, after(halfSession, halfWindowHours(windowHours)), reached);
+      owe('ijazah_half', half_piasters, halfDueAt, reached);
     }
     // The end takes off what was released, and the half still owed, which falls due first.
     const halfOwed = plan.find(({ milestone }) => milestone === 'ijazah_half');

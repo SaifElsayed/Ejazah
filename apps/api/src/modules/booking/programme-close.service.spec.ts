@@ -307,6 +307,34 @@ describe('the assessment’s fee as a request with no offer is closed (006:T079)
     },
   );
 
+  // 006:T082 (PR #188's first review, finding 1): the teacher's dropout, its case closed at nothing.
+  it.each([
+    ['its case closed and the fee owed back', true, 'returns', true],
+    ['its case closed, the fee already refunded whole', true, null, false],
+    ['its case still open, or no such dropout', false, 'returns', false],
+  ] as const)(
+    'after a ruling on an enrollment the teacher’s dropout ended, %s: the case opens, %s',
+    async (_name, left, fee, opens) => {
+      const opened: string[] = [];
+      const answer = await openFeeCaseAfterRuling(tx, PROGRAMME, {
+        log: { info: () => undefined },
+        feeLeftByDropout: async (_tx, enrollmentId) => left && enrollmentId === PROGRAMME,
+        store: {
+          closedForNoOffer: async () => false,
+          programmeFactsOf: async () => ({ assessmentKind: 'paid' }) as never,
+          feeOnClose: async () => fee,
+          casesOf: async () => [],
+          openCase: async (_tx, enrollmentId, reason) => {
+            opened.push(`${enrollmentId} ${reason}`);
+            return { caseId: OTHER_PROGRAMME, opened: true };
+          },
+        },
+      });
+      expect(answer).toBe(opens);
+      expect(opened).toEqual(opens ? [`${PROGRAMME} assessment_refund_request`] : []);
+    },
+  );
+
   // PR #187's third review, finding 1: the review of an outage asks once, whatever was decided since.
   it.each([
     ['never asked for', [], true],

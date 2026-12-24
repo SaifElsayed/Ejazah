@@ -356,6 +356,12 @@ export async function feeOnCloseOf(
   return chain.some(({ status }) => status === 'student_no_show') ? 'kept' : 'returns';
 }
 
+/**
+ * Whether the teacher's dropout leaves the fee owed back with no case open on it: payments' answer
+ * (`feeLeftByDropoutOf`), handed in (R-208).
+ */
+export type FeeLeftByDropoutOf = (tx: Transaction, enrollmentId: string) => Promise<boolean>;
+
 /** What `openFeeCaseAfterRuling` reads and opens, faked in a spec. */
 export interface FeeAfterRulingStore {
   readonly programmeFactsOf: typeof programmeFactsOf;
@@ -376,7 +382,10 @@ const feeAfterRulingStore: FeeAfterRulingStore = {
 /**
  * 006:T079 (SRS DEC-183): the student disputed a missed assessment after the administration closed its
  * request for want of an offer, and won: the fee the close kept is asked back now, in the case the close
- * would have opened. By the outcome as just written, on the ruling's own transaction; nothing on an
+ * would have opened. 006:T082 (SRS DEC-199; PR #188's first review, finding 1): the same where the
+ * teacher's dropout ended it before the rest was paid and its case, which showed nothing to give back
+ * while the student was recorded absent, was closed before the ruling; one still open shows the fee by
+ * itself. By the outcome as just written, on the ruling's own transaction; nothing on an
  * enrollment closed otherwise or still running. The caller holds the programme's row, the enrollment's
  * and the sessions', so the case's own enrollment lock is one already held. `onlyFirst`, the review's
  * (`fee-after-ruling.ts`): none where the fee was ever asked back, a decided case included.
@@ -387,16 +396,21 @@ export async function openFeeCaseAfterRuling(
   {
     log,
     feeStands,
+    feeLeftByDropout = async () => false,
     onlyFirst = false,
     store = feeAfterRulingStore,
   }: {
     readonly log: ProgrammeLog;
     readonly feeStands?: AssessmentFeeStandsOf | undefined;
+    /** None bound (a spec), no dropout is known. */
+    readonly feeLeftByDropout?: FeeLeftByDropoutOf | undefined;
     readonly onlyFirst?: boolean;
     readonly store?: FeeAfterRulingStore;
   },
 ): Promise<boolean> {
-  if (!(await store.closedForNoOffer(tx, enrollmentId))) return false;
+  const owedByItsEnd =
+    (await store.closedForNoOffer(tx, enrollmentId)) || (await feeLeftByDropout(tx, enrollmentId));
+  if (!owedByItsEnd) return false;
   const facts = await store.programmeFactsOf(tx, enrollmentId);
   if (facts === null || (await store.feeOnClose(tx, facts, feeStands)) !== 'returns') return false;
   if (onlyFirst) {

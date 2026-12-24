@@ -26,6 +26,7 @@ import {
   type DisputeStanding,
 } from './dispute-resolution.service.js';
 import type { EnrollmentPageItem } from './enrollment-side.port.js';
+import { NO_CASE } from './makeup-withdrawal.fixtures.js';
 
 const tx = {} as Transaction;
 // T085: an administrator's call binds an after-commit list to its transaction.
@@ -152,7 +153,7 @@ function world({
     },
     withdrawal: {
       makeupsOf: async () => makeups,
-      remedyStateOf: async () => remedy,
+      remedyStateOf: async () => (remedy === null ? null : { ...remedy, caseId: null }),
       withdrawMakeup: async (_tx, id) => {
         journal.push(`withdraw ${id}`);
         return true;
@@ -173,6 +174,7 @@ function world({
       recordEvents: async (_tx, events) => {
         journal.push(`events ${events.map(({ kind }) => kind).join(',')}`);
       },
+      ...NO_CASE,
     },
   };
   const move =

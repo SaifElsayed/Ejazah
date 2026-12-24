@@ -104,6 +104,7 @@ import {
   noTimeCancelOpensAtFor,
   offerWindowClosesAtOf,
   type AssessmentFeeStandsOf,
+  type FeeLeftByDropoutOf,
   openFeeCaseAfterRuling,
   type ProgrammeCloseDependencies,
   returnUnheldFreeAssessment,
@@ -233,6 +234,7 @@ export function createEnrollmentSide({
   store = enrollmentSideStore,
   programmes = { deleteProgrammeCard: noProgrammeCardYet, log: SILENT },
   feeStands,
+  feeLeftByDropout,
 }: {
   readonly settings: SettingsReader;
   readonly now?: () => Date;
@@ -241,6 +243,8 @@ export function createEnrollmentSide({
   readonly programmes?: ProgrammeCloseDependencies;
   /** 006:T079: payments' `assessmentFeeStandsOf`, as the decision reads it; none bound, it stands. */
   readonly feeStands?: AssessmentFeeStandsOf;
+  /** 006:T082 (PR #188's first review, finding 1): payments' (`feeLeftByDropoutOf`). */
+  readonly feeLeftByDropout?: FeeLeftByDropoutOf;
 }): EnrollmentSide {
   // R-205's buffer, and (T070) the window of a closing's hold, each read only when it is needed.
   const reads: OccupancyReads = {
@@ -301,7 +305,12 @@ export function createEnrollmentSide({
       returnUnheldFreeAssessment(tx, id, reason, programmes),
     // 006:T079: a missed assessment's fee, once a ruling says it was not missed.
     openFeeCaseAfterRuling: (tx, id, options) =>
-      openFeeCaseAfterRuling(tx, id, { log: programmes.log, feeStands, ...options }),
+      openFeeCaseAfterRuling(tx, id, {
+        log: programmes.log,
+        feeStands,
+        feeLeftByDropout,
+        ...options,
+      }),
     feeCaseOpen: async (tx, id) =>
       (await compensationCasesOf(tx, id)).some(
         ({ reason, status }) => reason === 'assessment_refund_request' && status === 'open',

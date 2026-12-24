@@ -3815,7 +3815,8 @@
               "YER"
             ]
           },
-          "$.amount.total_piasters": { "required": true, "type": "integer" }
+          "$.amount.total_piasters": { "required": true, "type": "integer" },
+          "$.awaitsRuling": { "type": "boolean", "values": ["true"] }
         }
       },
       "payments.get": {

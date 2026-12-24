@@ -98,6 +98,7 @@ import {
   awaitedOrdersOf,
   END_RELEASES,
   excusedAddOf,
+  halfStanding,
   isProgramme,
   plannedReleases,
   type RefundPart,
@@ -147,6 +148,8 @@ type ExcusedRefusal =
   // 003:T120: a matter is open on its enrollment, or the teacher left the ijazah programme.
   | 'waits_for_case'
   | 'withdrawn'
+  // 004:T113 (SRS DEC-196): a corrected ruling left the half with fewer than half of its sessions.
+  | 'half_not_reached'
   | 'cancelled';
 
 /** 006:T018 (FU-E1): a paid order a release draws from, and the amount from it. */
@@ -262,7 +265,13 @@ export function releaseLinesOf(
   const draws = drawsOf(one.facts, [...one.written, ...planned]);
   const drawnBy = (index: number): readonly ReleaseDraw[] => draws[index] ?? [];
   const written = one.written.map((row, index): ReleaseLine => {
-    const withheld = row.markedAt === null ? withheldBy(one.facts, row.milestone) : undefined;
+    const withheld =
+      row.markedAt === null
+        ? withheldBy(one.facts, row.milestone, { windowHours, now })
+        : undefined;
+    // 004:T113: a half no longer reached has no date until its sessions reach it again.
+    const half = withheld === 'half_not_reached' ? halfStanding(one.facts, windowHours) : undefined;
+    const fallsDueAt = half === undefined ? row.dueAt : half.reached ? half.dueAt : undefined;
     return {
       ...base,
       releaseId: row.id,
@@ -270,8 +279,8 @@ export function releaseLinesOf(
       amount_piasters: row.amount_piasters,
       topup_piasters: row.topup_piasters,
       state: row.markedAt !== null ? 'paid' : withheld === undefined ? 'due' : 'held',
-      fallsDueAt: row.dueAt,
-      waitsForCase: withheld !== undefined,
+      ...(fallsDueAt === undefined ? {} : { fallsDueAt }),
+      waitsForCase: withheld === 'waits_for_case' || withheld === 'withdrawn',
       ...(withheld === 'withdrawn' ? { withdrawn: true as const } : {}),
       ...(row.markedAt === null ? {} : { paidAt: row.markedAt }),
       orders: drawnBy(index),
@@ -972,7 +981,13 @@ export function createPayouts({
             const { enrollmentId, teacherUserId, milestone } = found;
             await store.lockForExcuse(on, { teacherUserId, enrollmentId });
             const [one] = await releasesAmong(on, [enrollmentId], store.reads);
-            const withheld = one === undefined ? undefined : withheldBy(one.facts, milestone);
+            const withheld =
+              one === undefined
+                ? undefined
+                : withheldBy(one.facts, milestone, {
+                    windowHours: await windowHoursOf(settings),
+                    now: await clock(on),
+                  });
             if (withheld !== undefined) throw refusal(ids, 'CONFLICT', withheld);
           }
           const at = await clock(on);

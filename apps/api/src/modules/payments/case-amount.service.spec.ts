@@ -168,6 +168,8 @@ describe('payments.caseAmount’s service', () => {
         refunded_piasters: EGP(0),
         refunded: money('EGP', EGP(0)),
       },
+      // 006:T082 (rule d): session 2 is under a dispute.
+      awaitsRuling: true,
     });
     expect(asked).toEqual(
       expect.arrayContaining([
@@ -248,6 +250,76 @@ describe('payments.caseAmount’s service', () => {
         refunded_piasters: EGP(0),
         refunded: money('EGP', EGP(0)),
       },
+      // 006:T082 (rule d): session 2 is under a dispute.
+      awaitsRuling: true,
+    });
+  });
+
+  // 006:T082 (SRS DEC-199; PR #188's first review, finding 1).
+  describe('the assessment’s fee after a teacher’s dropout', () => {
+    const FEE = {
+      paymentId: ORDER,
+      kind: 'assessment' as const,
+      instalmentMonth: null,
+      ...orderInPounds(EGP(75), EGP(52.5)),
+    };
+    const dropout: EnrollmentCase = {
+      caseId: id(9),
+      reason: 'teacher_ended',
+      status: 'dismissed',
+      createdAt: new Date('2026-10-20T10:00:00Z'),
+    };
+    const ask = (
+      reason: string,
+      assessment: EnrollmentSessionRow,
+      extra: Parameters<typeof fake>[0] = {},
+    ) =>
+      caseAmount(
+        TX,
+        CASE,
+        fake({
+          found: record({ reason }),
+          programme: true,
+          orders: [FEE],
+          sessions: [assessment],
+          cases: [dropout],
+          ...extra,
+        }).reads,
+      );
+
+    it('the case a ruling opens for it shows the dropout’s amount, 75.00', async () => {
+      const { amount, ...rest } = await ask('assessment_refund_request', session(1, 'done'));
+      expect(amount).toMatchObject({
+        cause: 'recitation_dropout',
+        assessmentOnly: true,
+        refund_piasters: 7_500,
+        release_piasters: 0,
+      });
+      expect(rest).toEqual({});
+    });
+
+    it('no amount on a request closed for want of an offer, no close behind it', async () => {
+      const other = { ...dropout, reason: 'no_free_makeup_time' as const };
+      for (const cases of [[], [other]]) {
+        expect(await ask('assessment_refund_request', session(1, 'done'), { cases })).toEqual({});
+      }
+    });
+
+    it('while the assessment is under a dispute the case says so beside its 0', async () => {
+      const disputed = session(1, 'disputed', 'student_no_show');
+      const { amount, awaitsRuling } = await ask('teacher_ended', disputed);
+      expect(amount).toMatchObject({ refund_piasters: 0 });
+      expect(awaitsRuling).toBe(true);
+      expect(await ask('teacher_ended', session(1, 'student_no_show'))).not.toHaveProperty(
+        'awaitsRuling',
+      );
+    });
+
+    it('nothing of the kind on the ijazah track, where the whole goes back whatever the ruling', async () => {
+      const disputed = session(1, 'disputed', 'student_no_show');
+      const answer = await ask('teacher_ended', disputed, { track: 'ijazah_track' });
+      expect(answer.amount?.cause).toBe('ijazah_dropout');
+      expect(answer).not.toHaveProperty('awaitsRuling');
     });
   });
 

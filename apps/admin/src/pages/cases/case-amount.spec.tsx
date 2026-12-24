@@ -194,6 +194,23 @@ describe('the case’s amount (003:T110)', () => {
     );
   });
 
+  it.each([
+    ['says', true],
+    ['does not say', undefined],
+  ])('006:T082: %s that an objection waits for its ruling', async (_says, awaitsRuling) => {
+    const api = fakeApi({ amount: RECITATION, ...(awaitsRuling ? { awaitsRuling } : {}) });
+    await inBothLocales(
+      () => open(api),
+      async (t) => {
+        const section = await screen.findByRole('region', {
+          name: t('admin.money.caseAmount.title'),
+        });
+        const line = within(section).queryByText(t('admin.money.caseAmount.awaitsRuling'));
+        expect(line !== null).toBe(awaitsRuling === true);
+      },
+    );
+  });
+
   it('draws nothing for a case the read gives no amount', async () => {
     const api = fakeApi({}, 'gender_correction');
     await inBothLocales(

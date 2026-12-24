@@ -67,6 +67,8 @@ const MARK_REFUSED: Readonly<Record<string, MessageKey>> = {
   // 003:T120: a matter opened on its enrollment, or the teacher left the ijazah programme.
   waits_for_case: 'admin.money.payouts.mark.refused.waitsForCase',
   withdrawn: 'admin.money.payouts.mark.refused.withdrawn',
+  // 004:T113: a ruling corrected since left the half with fewer than half of its sessions.
+  half_not_reached: 'admin.money.payouts.mark.refused.halfNotReached',
 };
 
 /** A `CONFLICT`'s words by its cause; another key's conflict, the panel's reused-key words. */

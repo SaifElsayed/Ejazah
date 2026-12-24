@@ -24,6 +24,7 @@ import {
   renderApp,
   type Translate,
 } from '../../test/app-harness';
+import { HOME } from '../home/queries';
 
 afterEach(() => setLocale('ar'));
 
@@ -221,6 +222,21 @@ function fakeApi() {
     latestActions: [],
   });
   api.auth.me.query.mockResolvedValue({ adminId: ADMIN, displayName: 'منى', email: 'a@b.c' });
+  return api;
+}
+
+/** The home's counts with so many exchange rates waiting. */
+const homeWith = (count: number) => ({
+  queues: {
+    applications: { open: 0, waitingOnApplicant: 0 },
+    credentials: { open: 0, addedSubjects: 0 },
+  },
+  latestActions: [],
+  exchangeRates: { waiting: count, stale: 0 },
+});
+function waitingHome(count: number) {
+  const api = fakeApi();
+  api.home.summary.query.mockResolvedValue(homeWith(count));
   return api;
 }
 
@@ -444,18 +460,6 @@ describe('/pricing: the rates (FR-809)', () => {
   });
 
   it('opens on the rates while one waits, and on the countries otherwise or when they are named', async () => {
-    const waitingHome = (count: number) => {
-      const api = fakeApi();
-      api.home.summary.query.mockResolvedValue({
-        queues: {
-          applications: { open: 0, waitingOnApplicant: 0 },
-          credentials: { open: 0, addedSubjects: 0 },
-        },
-        latestActions: [],
-        exchangeRates: { waiting: count, stale: 0 },
-      });
-      return api;
-    };
     const first = open(undefined, waitingHome(1));
     expect(
       await screen.findByText(ar('admin.pricing.rates.waitingNow.title', { count: 1 })),
@@ -471,6 +475,43 @@ describe('/pricing: the rates (FR-809)', () => {
       expect(screen.queryByText(ar('admin.pricing.rates.list.inForce'))).toBeNull();
       view.unmount();
     }
+  });
+
+  // PR #188 r1, finding 6: the part is picked once, by the first count, and kept.
+  // `hidden`: an open dialog hides the page behind it.
+  const selected = (part: 'countries' | 'rates') =>
+    screen
+      .getByRole('tab', { name: ar(`admin.pricing.parts.${part}`), hidden: true })
+      .getAttribute('aria-selected');
+
+  it('stays on the rates after the one that waited is accepted', async () => {
+    const { api, queries } = open(undefined, waitingHome(1));
+    const title = ar('admin.pricing.rates.accept.title', { currency: currency('EGP') });
+    fireEvent.click(await screen.findByRole('button', { name: title }));
+    const box = await dialog(title);
+    fill(box, ar('admin.pricing.rates.reasonLabel'), REASON);
+    api.home.summary.query.mockResolvedValue(homeWith(0));
+    fireEvent.click(button(box, ar('admin.pricing.rates.accept.confirm')));
+    await closed(title);
+    await waitFor(() => expect(queries.getQueryData(HOME)).toEqual(homeWith(0)));
+    await settle();
+    expect(selected('rates')).toBe('true');
+  });
+
+  it('stays on the countries, and in the form open there, when a rate starts to wait', async () => {
+    const { api, queries } = open(undefined, waitingHome(0));
+    const title = ar('admin.pricing.countries.turnOn.title', { country: country('SA') });
+    fireEvent.click(await screen.findByRole('button', { name: title }));
+    const box = await dialog(title);
+    fill(box, ar('admin.pricing.countries.reasonLabel'), REASON);
+    await waitFor(() => expect(queries.getQueryData(HOME)).toEqual(homeWith(0)));
+    await settle();
+    api.home.summary.query.mockResolvedValue(homeWith(1));
+    await queries.invalidateQueries({ queryKey: HOME });
+    await waitFor(() => expect(queries.getQueryData(HOME)).toEqual(homeWith(1)));
+    await settle();
+    expect(selected('countries')).toBe('true');
+    expect(box.getByDisplayValue(REASON).isConnected).toBe(true);
   });
 
   it('says «سعر ينتظر موافقتك: تغيّر بنسبة», with the sign of the move', async () => {
