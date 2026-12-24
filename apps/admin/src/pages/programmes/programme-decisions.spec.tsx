@@ -699,6 +699,33 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
     },
   );
 
+  // PR #188's fourth review, Minor 1: it blamed the teacher for an offer that cannot be sent yet.
+  it.each([
+    ['opened by the sweep', {}],
+    ['reported by the student', { reportedAt: daysAgo(1) }],
+  ])(
+    'an open item %s whose assessment waits in the review queue: one line says so, and no word of a late offer',
+    async (_opened, more) => {
+      const panel = await openItem(
+        withItem(
+          'no_offer',
+          { assessmentUnderReview: true, offerStillOpen: false, feeOnClose: 'returns', ...more },
+          { state: 'awaiting_offer' },
+        ),
+        'no_offer',
+      );
+      expect(await panel.findByText(ar('admin.programme.why.noOfferUnderReview'))).toBeTruthy();
+      for (const why of [
+        'noOffer',
+        'noOfferReported',
+        'noOfferNotHeld',
+        'offerTimeOver',
+      ] as const) {
+        expect(panel.queryByText(ar(`admin.programme.why.${why}`))).toBeNull();
+      }
+    },
+  );
+
   // Its second follow-up: the button opened a second case about one fee.
   it('a closed programme whose assessment is under dispute says so alone; one with the fee’s case open, that it decides', async () => {
     const disputed = await closedPanel({ assessmentHeld: undefined, assessmentDisputed: true });

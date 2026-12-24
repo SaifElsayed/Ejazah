@@ -2556,6 +2556,7 @@
         "awaitedLink": "Record it on the payments page",
         "afterClose": "The case of this enrollment's end was closed, then one of its sessions was ruled as not counted, so the student is owed its price too. Refund the difference between what is due here and what was refunded before.",
         "awaitsRuling": "One of this enrollment's sessions is under a dispute that waits for its ruling, and this amount may change after it. Rule on the dispute before you close the case.",
+        "feeAwaitsRuling": "The assessment or its make-up is under a dispute that waits for its ruling. Rule on the dispute before you refund the fee: if the student is found to have missed the assessment, it is not refunded.",
         "loading": "Working out the amount owed…",
         "failed": "The amount owed for this case could not be loaded. Try again before closing it."
       },
@@ -3103,6 +3104,7 @@
       "row": {
         "assessmentDisputed": "Assessment under dispute",
         "assessmentNotHeld": "Assessment not held",
+        "assessmentUnderReview": "Assessment in the review queue",
         "late": "{days, plural, =0 {Under a day} one {# day} other {# days}}",
         "noReasonYet": "No reason recorded yet; it is recorded at the decision.",
         "openedAt": "Opened {date}",
@@ -3137,6 +3139,7 @@
         "noOfferReported": "The student reported that the teacher’s offer has not arrived.",
         "noOfferNotHeld": "The assessment was not held, so no offer follows it.",
         "noOfferDisputed": "The assessment is under dispute, so whether it was held is not known yet, and no offer is sent before the ruling.",
+        "noOfferUnderReview": "The assessment is in the review queue, so whether it was held is not known yet, and no offer is sent before it is settled. Settle it first on the “Session review” page.",
         "offerStillOpen": "The teacher can still send the offer, and this item closes by itself when they do.",
         "offerTimeOver": "The time set for sending the offer has ended; no offer is taken until you decide.",
         "payBlocked": "The time to pay the rest passed while the teacher's payout account was not verified, so the student could not pay. While the item is open the offer does not lapse and the student cannot pay, even once the account is verified.",

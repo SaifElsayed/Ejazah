@@ -309,6 +309,20 @@ describe('payments.caseAmount’s service', () => {
       }
     });
 
+    // PR #188's fourth review, Minor 2: opened at the first ruling of two, it said nothing of the second.
+    it('there, a dispute still open is said while the case is open, and only on the case for the fee', async () => {
+      const disputed = session(1, 'disputed', 'both_no_show');
+      const waits = (status: CaseRecord['status'], reason: CaseRecord['reason']) =>
+        caseAmount(
+          TX,
+          CASE,
+          fake({ found: record({ reason, status }), sessions: [disputed] }).reads,
+        );
+      expect(await waits('open', 'assessment_refund_request')).toEqual({ awaitsRuling: true });
+      expect(await waits('resolved', 'assessment_refund_request')).toEqual({});
+      expect(await waits('open', 'admin_opened_for_student')).toEqual({});
+    });
+
     it('while the assessment is under a dispute the case says so beside its 0', async () => {
       const disputed = session(1, 'disputed', 'student_no_show');
       const { amount, awaitsRuling } = await ask('teacher_ended', disputed);

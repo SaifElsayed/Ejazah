@@ -376,7 +376,8 @@ export type FeeLeftByDropoutOf = (tx: Transaction, enrollmentId: string) => Prom
  * Whether the fee is owed back once a ruling is written, no open case deciding it. Another objection on the
  * same assessment may still wait for its ruling (PR #188's third review, finding 1): the close waits for it
  * (`awaits_ruling`), but here nobody asks again unless it moves the student's absence, so a session under
- * dispute is read as recorded, and the fee has its case now; the case says that its amount may change.
+ * dispute is read as recorded, and the fee has its case now; the case says that a ruling still waits
+ * (`payments.caseAmount`, `awaitsRuling`).
  */
 export async function feeOwedAfterRuling(
   tx: Transaction,

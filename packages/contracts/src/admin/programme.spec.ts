@@ -67,6 +67,14 @@ describe('programmes.queue (006:T018)', () => {
     expect(programmeRequestItem.parse(NO_OFFER)).toEqual(NO_OFFER);
     expect(() => programmeRequestItem.parse({ ...NO_OFFER, assessmentHeld: 'no' })).toThrow();
   });
+
+  it('carries in its place that the assessment waits in the review queue, or nothing', () => {
+    const waiting = { ...NO_OFFER, assessmentUnderReview: true };
+    expect(programmeRequestItem.parse(waiting)).toEqual(waiting);
+    expect(() =>
+      programmeRequestItem.parse({ ...NO_OFFER, assessmentUnderReview: false }),
+    ).toThrow();
+  });
 });
 
 describe('programmes.get (006:T018)', () => {

@@ -140,7 +140,25 @@ async function amountReasonOf(
   return closingReasonIn(cases.map((one) => one.reason)) ?? reason;
 }
 
-/** The amount case `caseId` shows, none for a reason outside the map; NOT_FOUND for no case. */
+/**
+ * PR #188's fourth review, Minor 2: whether an open case that asks for the assessment's fee and shows no
+ * amount (a request closed for want of an offer) stands while a dispute of the assessment, or of its
+ * make-up, waits: the ruling may say that the student missed it, whose fee is kept.
+ */
+async function feeAwaitsRuling(
+  tx: Transaction,
+  { reason, status, enrollmentId }: CaseRecord,
+  reads: CaseAmountReads,
+): Promise<boolean> {
+  if (reason !== FEE_REQUEST || status !== 'open') return false;
+  const sessions = (await reads.sessionsAmong(tx, [enrollmentId])).get(enrollmentId) ?? [];
+  return sessions.some((one) => one.status === 'disputed');
+}
+
+/**
+ * The amount case `caseId` shows, none for a reason outside the map, the fee's case saying alone that a
+ * ruling waits (`feeAwaitsRuling`); NOT_FOUND for no case.
+ */
 export async function caseAmount(
   tx: Transaction,
   caseId: string,
@@ -154,7 +172,9 @@ export async function caseAmount(
     { ...found, reason: await amountReasonOf(tx, found, reads) },
     reads,
   );
-  if (ended === undefined) return {};
+  if (ended === undefined) {
+    return (await feeAwaitsRuling(tx, found, reads)) ? { awaitsRuling: true } : {};
+  }
   const { amount, enrollment, awaitsRuling } = ended;
   const cap = await excusableCapOf(tx, amount, found.enrollmentId, enrollment.track, reads);
   return {

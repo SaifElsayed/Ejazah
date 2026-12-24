@@ -19,7 +19,9 @@
 // - PR #188's third review: two objections on one assessment, its own and its make-up's, ruled in either
 //   order, end with one case for the fee (finding 1); an outage's review of a closed request leaves one, the
 //   case opened by hand or the system's among them (findings 2 and 3), and while it waits the administration
-//   reads neither held nor not held.
+//   reads neither held nor not held;
+// - PR #188's fourth review: the fee's case says that another ruling waits (Minor 2), and a case opened by
+//   hand on another matter does not stand for it after a ruling, nor after a teacher's end (Minor 3).
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -107,6 +109,18 @@ const casesOf = ({ id }: One) =>
     where: { enrollmentId: id, kind: 'compensation_case' },
     select: { reason: true, status: true },
   });
+const byReason = (cases: Awaited<ReturnType<typeof casesOf>>) =>
+  cases.toSorted((a, b) => b.reason.localeCompare(a.reason));
+const inOrder = async (one: One) => byReason(await casesOf(one));
+/** What the enrollment's case of that reason shows on its page. */
+async function shownOn({ id }: One, reason: string) {
+  const found = await world.database.dispute.findFirstOrThrow({
+    where: { enrollmentId: id, reason },
+    select: { id: true },
+  });
+  const monitor = createPaymentsMonitorService({ settings: world.settings });
+  return world.database.$transaction((tx) => monitor.caseAmount(tx, found.id));
+}
 
 /** The administrator closes the request. */
 async function close({ id }: One): Promise<string> {
@@ -305,7 +319,7 @@ async function reviewed(
     settings: world.settings,
     log: quiet,
   };
-  let left: unknown;
+  let left: Awaited<ReturnType<typeof casesOf>> = [];
   await world.database
     .$transaction(
       async (tx) => {
@@ -513,11 +527,29 @@ describe.skipIf(!requested)(
         await dispute(one, undefined, makeup);
         await dispute(one, undefined, original);
         const steps = [() => rule(one, HELD, makeup), () => rule(one, UPHELD, original)];
-        for (const step of order === 'its make-up first' ? steps : steps.toReversed()) await step();
+        const [first, last] = order === 'its make-up first' ? steps : steps.toReversed();
+        await first!();
+        // PR #188's fourth review, Minor 2: the fee's case, opened at the first, says that one waits.
+        if (order === 'its make-up first') {
+          expect(await shownOn(one, 'assessment_refund_request')).toEqual({ awaitsRuling: true });
+        }
+        await last!();
         expect(await casesOf(one)).toEqual(REFUND_CASE);
+        expect(await shownOn(one, 'assessment_refund_request')).toEqual({});
       },
       60_000,
     );
+
+    // PR #188's fourth review, Minor 3: after a ruling, unlike an outage's review, such a case decides no fee.
+    it('closed as missed, a case opened by hand on another matter, then he wins: the fee has its own', async () => {
+      const one = await missed();
+      await report(one);
+      expect(await close(one)).toBe('done');
+      await ruled((tx) => openByHand(one, tx));
+      await dispute(one);
+      await rule(one, HELD);
+      expect(await inOrder(one)).toEqual([...REFUND_CASE, BY_HAND]);
+    });
 
     // PR #188's third review, finding 2.
     it.each(['done', 'teacher_no_show'] as const)(
@@ -542,10 +574,16 @@ describe.skipIf(!requested)(
       const one = await missed('recitation', 'under_threshold');
       expect(await world.sweep.windows.step(one.id)).toBe('no_offer_raised');
       const [item] = (await pageFor(one)).requests;
-      expect(item).toMatchObject({ kind: 'no_offer', feeOnClose: 'returns' });
+      expect(item).toMatchObject({
+        kind: 'no_offer',
+        feeOnClose: 'returns',
+        assessmentUnderReview: true,
+      });
       expect(item).not.toHaveProperty('assessmentHeld');
       expect(await close(one)).toBe('done');
-      expect(await pageFor(one)).not.toHaveProperty('assessmentHeld');
+      const closed = await pageFor(one);
+      expect(closed).not.toHaveProperty('assessmentHeld');
+      expect(closed).not.toHaveProperty('assessmentUnderReview');
       await world.database.session.updateMany({
         where: { enrollmentId: one.id },
         data: { status: 'teacher_no_show' },
@@ -716,11 +754,7 @@ describe.skipIf(!requested)(
         'an outage recorded over it, its review settled %s: never two cases',
         async (outcome, left) => {
           const one = await closedOnItsCase('recitation');
-          expect(
-            ((await reviewed(one, outcome)) as typeof left).toSorted((a, b) =>
-              b.reason.localeCompare(a.reason),
-            ),
-          ).toEqual(left);
+          expect(byReason(await reviewed(one, outcome))).toEqual(left);
         },
       );
 
@@ -804,15 +838,6 @@ describe.skipIf(!requested)(
     const DROPOUT = { reason: 'teacher_ended', status: 'resolved' };
     const ASKED = { reason: 'assessment_refund_request', status: 'open' };
     const banned = (one: One) => act.banTeacher(one.on)();
-    /** What the enrollment's case of that reason shows on its page. */
-    async function shownOn({ id }: One, reason: string) {
-      const found = await world.database.dispute.findFirstOrThrow({
-        where: { enrollmentId: id, reason },
-        select: { id: true },
-      });
-      const monitor = createPaymentsMonitorService({ settings: world.settings });
-      return world.database.$transaction((tx) => monitor.caseAmount(tx, found.id));
-    }
     /** The administration closes the case of the end. */
     const closeCase = ({ id }: One) =>
       world.database.dispute.updateMany({
@@ -825,8 +850,6 @@ describe.skipIf(!requested)(
           resolvedAt: new Date(),
         },
       });
-    const inOrder = async (one: One) =>
-      (await casesOf(one)).toSorted((a, b) => b.reason.localeCompare(a.reason));
     const pageOf = ({ s, id }: One) => world.as(s, EG).programme.get({ enrollmentId: id });
     const orders = {
       'disputed, the case closed, then ruled': [dispute, banned, closeCase],
@@ -884,6 +907,15 @@ describe.skipIf(!requested)(
       expect((await shownOn(one, 'assessment_refund_request')).amount).toMatchObject(FEE);
       await rule(one, UPHELD, original);
       expect(await inOrder(one)).toEqual([DROPOUT, ASKED]);
+    });
+
+    // PR #188's fourth review, Minor 3: after a teacher's end, a case by hand decides no fee, a review or not.
+    it('the case closed, one opened by hand on another matter, an outage reviewed as held: the fee has its own', async () => {
+      const one = await missed('recitation');
+      await banned(one);
+      await closeCase(one);
+      await ruled((tx) => openByHand(one, tx));
+      expect(byReason(await reviewed(one, 'done'))).toEqual([DROPOUT, ASKED, BY_HAND]);
     });
 
     it('the case left open follows the ruling itself, and no second one opens', async () => {
@@ -968,7 +1000,7 @@ describe.skipIf(!requested)(
       const one = await missed('recitation');
       await banned(one);
       await closeCase(one);
-      const left = (await reviewed(one, outcome)) as { reason: string }[];
+      const left = await reviewed(one, outcome);
       expect(left.toSorted((a, b) => a.reason.localeCompare(b.reason))).toEqual(cases);
     });
   },

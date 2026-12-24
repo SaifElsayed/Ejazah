@@ -211,6 +211,19 @@ describe('the case’s amount (003:T110)', () => {
     );
   });
 
+  // PR #188's fourth review, Minor 2: the fee's case shows no amount, and said nothing of the objection.
+  it('says on a case with no amount that an objection waits, and to rule on it before the fee is refunded', async () => {
+    const api = fakeApi({ awaitsRuling: true }, 'assessment_refund_request');
+    await inBothLocales(
+      () => open(api),
+      async (t) => {
+        expect(await screen.findByText(t('admin.money.caseAmount.feeAwaitsRuling'))).toBeTruthy();
+        expect(screen.queryByText(t('admin.money.caseAmount.title'))).toBeNull();
+        expect(screen.queryByText(t('admin.money.caseAmount.awaitsRuling'))).toBeNull();
+      },
+    );
+  });
+
   it.each([
     ['ruling_after_close', true],
     ['teacher_ended', false],
