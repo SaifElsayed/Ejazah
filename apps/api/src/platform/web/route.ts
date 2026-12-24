@@ -7,7 +7,8 @@
 //
 //   - THE HEADERS are set here, over the security-headers middleware already in place (T136):
 //     the strict Content-Security-Policy of R-111 (`default-src 'none'; style-src 'self'; img-src
-//     'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`) replaces the API's
+//     'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`)
+//     replaces the API's
 //     `default-src 'none'; frame-ancestors 'none'`, and the response is `no-store`, HTML in UTF-8,
 //     with its language named.
 //   - NO COOKIE can leave: `Set-Cookie` is stripped from the response whatever sets it, so the
@@ -36,7 +37,8 @@
 // immutable to the browser for a year: a change to the design is a new build, a new name and a new
 // deploy, so no cache ever serves a stale design (PR #79 review; the owner's decision). The bare
 // name answers a hand-written link too, revalidated on every request (`no-cache` with the hash as
-// its ETag, 304 when it matches). They are the only static files the API serves.
+// its ETag, 304 when it matches). The public site's own files (002:T290) are served there the same
+// way; the API serves no other static file.
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { logProxyFallback, readClientAddress, type TrustedProxy } from '../http/client-address.js';
@@ -47,7 +49,7 @@ import { reportError } from '../errors/reporting.js';
 import type { RateLimiter, RateLimitKey } from '../guards/rate-limit.guard.js';
 import { type Logger, requestLogger } from '../logging/logger.js';
 import { html, type SafeHtml } from './html.js';
-import { DESIGN_ASSETS_PATH, designAssets, findDesignAsset } from './assets.js';
+import { DESIGN_ASSETS_PATH, designAssets, findDesignAsset, siteAssets } from './assets.js';
 import { renderPage } from './page.js';
 
 /** The settings key of the anonymous limit every public page counts (contracts/README.md). */
@@ -55,7 +57,7 @@ export const PUBLIC_PAGE_RATE_LIMIT = 'rate_limit_public_page' satisfies RateLim
 
 /** The policy every public page sends (research R-111). */
 export const PUBLIC_PAGE_CSP =
-  "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  "default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 /**
  * The largest form body a page reads: an address of at most 254 characters and a six-digit code,
@@ -299,6 +301,7 @@ const ONE_YEAR_SECONDS = 31_536_000;
 export function designAssetsRoute(): NodeHandler {
   // Read at mount time, so a missing copy stops the start rather than the first page (as before).
   designAssets();
+  siteAssets();
   return (incoming, outgoing) => {
     const response = withoutCookies(outgoing);
     const { path, query } = pathOf(incoming);
@@ -314,7 +317,7 @@ export function designAssetsRoute(): NodeHandler {
     }
     const { asset, immutable } = found;
     const etag = `"${asset.hash}"`;
-    response.setHeader('content-type', 'text/css; charset=utf-8');
+    response.setHeader('content-type', asset.contentType);
     response.setHeader('etag', etag);
     if (immutable) {
       response.setHeader('cache-control', `public, max-age=${ONE_YEAR_SECONDS}, immutable`);

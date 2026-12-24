@@ -13,7 +13,7 @@ import { createLogger } from '../logging/logger.js';
 import { SettingError, type SettingsReader } from '../settings/settings-reader.js';
 import { html } from './html.js';
 import { renderPage } from './page.js';
-import { designAssets } from './assets.js';
+import { designAssets, siteAssets } from './assets.js';
 import {
   PUBLIC_FORM_MAX_BYTES,
   PUBLIC_PAGE_CSP,
@@ -314,6 +314,19 @@ describe('the design’s stylesheets (T019, public-pages.md)', () => {
     expect(await again.text()).toBe('');
     // A stale hash in the name is not a file: the old build's link is gone, not served.
     expect((await fetch(`${origin}/public/design/tokens.0000000000000000.css`)).status).toBe(404);
+  });
+
+  it('serves the public site’s pictures and fonts there, each as what it is (002:T290)', async () => {
+    for (const name of ['room.webp', 'logo.svg', 'IBMPlexSansArabic-Bold.woff2', 'site.css']) {
+      const asset = siteAssets().get(name);
+      if (asset === undefined) throw new Error(`no ${name}`);
+      const response = await fetch(`${origin}/public/design/${asset.hashedName}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe(asset.contentType);
+      expect(response.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+      expect(Buffer.from(await response.arrayBuffer()).equals(Buffer.from(asset.body))).toBe(true);
+    }
+    expect((await fetch(`${origin}/public/design/IBMPlexSansArabic-LICENSE.txt`)).status).toBe(404);
   });
 
   it('serves nothing else there', async () => {

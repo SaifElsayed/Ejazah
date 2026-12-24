@@ -303,6 +303,16 @@ const envObject = z.object({
   // configuration query. Required in every mode, a valid address, no default, never an admin setting.
   SUPPORT_EMAIL: emailAddress,
 
+  // 002:T290: the public site on the domain, closed until the owner opens it. Its phone and its store
+  // link show once set; its place is the pages' own words («الجيزة، مصر») unless given here.
+  PUBLIC_SITE: z.enum(['on', 'off']).default('off'),
+  PUBLIC_SITE_PHONE: z
+    .string()
+    .regex(/^\+?\d[\d ]{6,18}\d$/, 'a phone number: digits and spaces, a + first at most')
+    .optional(),
+  PUBLIC_SITE_ADDRESS: nonEmpty.optional(),
+  PUBLIC_SITE_STORE_URL: z.url({ protocol: /^https$/, hostname: /^play\.google\.com$/ }).optional(),
+
   // T001 (contracts/kernel.md): the one proxy header the contexts read the client address from, by
   // its last hop; optional in development and test, required on a hosted server (002:T172).
   TRUSTED_PROXY: headerName.optional(),
@@ -415,6 +425,10 @@ const envKeyKinds = {
   EMAIL_FROM_NAME: 'platform',
   EMAIL_PROVIDER_KEY: 'provider',
   SUPPORT_EMAIL: 'platform',
+  PUBLIC_SITE: 'platform',
+  PUBLIC_SITE_PHONE: 'platform',
+  PUBLIC_SITE_ADDRESS: 'platform',
+  PUBLIC_SITE_STORE_URL: 'platform',
   TRUSTED_PROXY: 'platform',
   TRUSTED_PROXY_ADDRESS: 'platform',
   LIVEKIT_URL: 'provider',

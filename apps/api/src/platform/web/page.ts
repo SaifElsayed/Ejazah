@@ -12,7 +12,7 @@
 // T105: a page given a scheme names it as `data-theme` on `<html>`, which selects that scheme's
 // colours in the design's `tokens.css`; a page given none carries no attribute, as before.
 import type { Locale } from '../http/locale.js';
-import { designStylesheetHrefs } from './assets.js';
+import { designStylesheetHrefs, siteHref } from './assets.js';
 import { html, type SafeHtml } from './html.js';
 
 /** The design's two colour schemes, as `tokens.css` selects them by `data-theme`. */
@@ -28,6 +28,11 @@ export interface Page {
   readonly title: string;
   /** The body, built by the escaping template. */
   readonly body: SafeHtml;
+  /**
+   * 002:T290: the public site's page, with its short description: it links the site's sheet and
+   * search engines may list it. Every other page asks them not to.
+   */
+  readonly site?: { readonly description: string } | undefined;
 }
 
 /** The direction a language is written in. */
@@ -36,10 +41,13 @@ export function directionOf(lang: Locale): 'rtl' | 'ltr' {
 }
 
 /** The whole document for one page. */
-export function renderPage({ lang, theme, title, body }: Page): SafeHtml {
-  const stylesheets = designStylesheetHrefs().map(
-    (href) => html`<link rel="stylesheet" href="${href}" />`,
-  );
+export function renderPage({ lang, theme, title, body, site }: Page): SafeHtml {
+  const hrefs = [...designStylesheetHrefs(), ...(site === undefined ? [] : [siteHref()])];
+  const stylesheets = hrefs.map((href) => html`<link rel="stylesheet" href="${href}" />`);
+  const listing =
+    site === undefined
+      ? html`<meta name="robots" content="noindex" />`
+      : html`<meta name="description" content="${site.description}" />`;
   // One placeholder for the attributes: Prettier spaces a placeholder inside a tagged tag, and a
   // page given no scheme must stay byte for byte as it was.
   const language = html`lang="${lang}" dir="${directionOf(lang)}"`;
@@ -49,7 +57,7 @@ export function renderPage({ lang, theme, title, body }: Page): SafeHtml {
       <head>
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
-        <meta name="robots" content="noindex" />
+        ${listing}
         <title>${title}</title>
         ${stylesheets}
       </head>

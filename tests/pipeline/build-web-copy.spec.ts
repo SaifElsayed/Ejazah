@@ -46,6 +46,7 @@ const catalogue = {
   web: {
     deleteAccount: { title: 't', brandName: 'إجازة', done: { lede: 'l' } },
     notFound: { title: 'n' },
+    site: { brand: 'b' },
     verify: {},
   },
   student: { home: 'not copied' },
@@ -54,11 +55,18 @@ const catalogue = {
 
 describe('the keys taken from the catalogue', () => {
   it('takes the deletion and not-found groups and the push texts, and nothing else, at their own paths', () => {
-    expect(WEB_COPY_KEYS).toEqual(['web.deleteAccount', 'web.notFound', 'notifications.push']);
+    // 002:T290: the public site's words.
+    expect(WEB_COPY_KEYS).toEqual([
+      'web.deleteAccount',
+      'web.notFound',
+      'web.site',
+      'notifications.push',
+    ]);
     expect(pickCopy(catalogue, WEB_COPY_KEYS)).toEqual({
       web: {
         deleteAccount: { title: 't', brandName: 'إجازة', done: { lede: 'l' } },
         notFound: { title: 'n' },
+        site: { brand: 'b' },
       },
       notifications: { push: { session_reminder: { title: 'p' } } },
     });

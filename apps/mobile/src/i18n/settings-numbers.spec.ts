@@ -76,6 +76,8 @@ const ALLOWED: ReadonlySet<string> = new Set([
   'notifications.groups.last7Days 7',
   // The programme's month is four weeks (006, FR-725), not `postponement_interval_weeks`.
   'programme.student.autoRenewConsent 4',
+  // A session's three lengths, 30, 45 and 60 minutes, are the packages' own (002:T290).
+  'web.site.tracks.text 60',
 ]);
 
 type Element = ReturnType<IntlMessageFormat['getAst']>[number];

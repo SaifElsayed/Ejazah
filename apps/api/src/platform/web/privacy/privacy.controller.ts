@@ -33,10 +33,21 @@ const titles: Readonly<Record<Locale, string>> = {
   en: 'Privacy Policy',
 };
 
+/** 002:T290: where a fragment takes the phone, in the section that says who we are. */
+const PHONE_MARK = '<!-- phone -->';
+
+const phoneLabels: Readonly<Record<Locale, string>> = { ar: 'الهاتف', en: 'Phone' };
+
 /** The two fragments, read once at mount; each a server-built file, so marked safe. */
-function readFragments(): Readonly<Record<Locale, SafeHtml>> {
-  const read = (lang: Locale): SafeHtml =>
-    raw(readFileSync(new URL(`${lang}.html`, FRAGMENTS_DIRECTORY), 'utf8'));
+function readFragments(phone: string | undefined): Readonly<Record<Locale, SafeHtml>> {
+  const read = (lang: Locale): SafeHtml => {
+    const text = readFileSync(new URL(`${lang}.html`, FRAGMENTS_DIRECTORY), 'utf8');
+    if (!text.includes(PHONE_MARK))
+      throw new Error(`privacy: no place for the phone in ${lang}.html`);
+    const line =
+      phone === undefined ? '' : html`<p>${phoneLabels[lang]}: <bdi class="ltr">${phone}</bdi></p>`;
+    return raw(text.replace(PHONE_MARK, () => line.toString()));
+  };
   return { ar: read('ar'), en: read('en') };
 }
 
@@ -46,8 +57,9 @@ function themeOf(query: URLSearchParams): PageTheme | undefined {
   return PAGE_THEMES.find((theme) => theme === asked);
 }
 
-export function privacyRoute(): WebRoute {
-  const fragments = readFragments();
+/** `phone`: the business phone (`PUBLIC_SITE_PHONE`), shown under the support address once it is set. */
+export function privacyRoute({ phone }: { readonly phone?: string | undefined } = {}): WebRoute {
+  const fragments = readFragments(phone);
   return {
     handle: ({ lang, query }) => {
       const title = titles[lang];

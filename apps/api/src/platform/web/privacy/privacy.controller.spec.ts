@@ -123,7 +123,7 @@ describe('GET /privacy (R3 T185)', () => {
     expect(arabic.match(/<h2[\s>]/g)?.length).toBe(11);
     expect(arabic).not.toContain('مسودة');
     expect(arabic).not.toContain('المراجعة القانونية');
-    expect(arabic).toContain('آخر تحديث: 2026-12-23');
+    expect(arabic).toContain('آخر تحديث: 2026-12-24');
     // The controller, and the contact.
     expect(arabic).toContain('خالد ناصر');
     expect(arabic).toContain('support@ijazahapp.com');
@@ -141,7 +141,7 @@ describe('GET /privacy (R3 T185)', () => {
     expect(english.match(/<h2[\s>]/g)?.length).toBe(11);
     expect(english).not.toContain('provisional draft');
     expect(english).not.toContain('legal review');
-    expect(english).toContain('Last updated: 2026-12-23');
+    expect(english).toContain('Last updated: 2026-12-24');
     expect(english.replace(/\s+/g, ' ')).toContain('Khaled Nasser');
     expect(english).toContain('support@ijazahapp.com');
     expect(english).not.toContain('خالد ناصر');
@@ -296,7 +296,7 @@ describe('main.ts mounts the privacy page beside the Terms (R3 T185)', () => {
 
   it('gives webRoutes the privacy route under PRIVACY_PATH, beside the Terms', () => {
     const entries = webRoutesEntries();
-    expect(entries).toContain('[PRIVACY_PATH]: privacyRoute()');
+    expect(entries).toContain('[PRIVACY_PATH]: privacyRoute({ phone: config.PUBLIC_SITE_PHONE })');
     expect(entries).toContain('[TERMS_PATH]: termsRoute({ settings })');
   });
 
@@ -315,6 +315,34 @@ describe('the privacy policy of 2026-12-23 (002:T267)', () => {
 
   it('shows the owner’s Arabic text, every block in order, as the draft writes it', async () => {
     expect(pageBlocks(await page())).toEqual(markdownBlocks(text));
+  });
+
+  // 002:T290 (the owner, 2026-12-24): the place, and the business phone once `PUBLIC_SITE_PHONE` is set.
+  it('says where we are, and the phone under the mail only once it is set', async () => {
+    const pageWith = async (lang: 'ar' | 'en', phone?: string): Promise<string> => {
+      const answer = await privacyRoute({ phone }).handle({
+        method: 'GET',
+        lang,
+        clientAddress: '203.0.113.7',
+        query: new URLSearchParams(),
+        form: new URLSearchParams(),
+        correlationId: 'c',
+        log,
+      });
+      return String(answer.page).replace(/\s+/g, ' ');
+    };
+    expect(await pageWith('ar')).toContain('خالد ناصر في الجيزة، مصر');
+    expect(await pageWith('en')).toContain('Khaled Nasser in Giza, Egypt');
+    for (const [lang, label] of [
+      ['ar', 'الهاتف'],
+      ['en', 'Phone'],
+    ] as const) {
+      expect(await pageWith(lang)).not.toContain(`<p>${label}`);
+      expect(await pageWith(lang)).not.toContain('<!-- phone -->');
+      expect(await pageWith(lang, '+20 100 000 0000')).toContain(
+        `<bdi>support@ijazahapp.com</bdi> </p> <p>${label}: <bdi class="ltr">+20 100 000 0000</bdi></p>`,
+      );
+    }
   });
 
   it('shows the short summary first, then its ten sections, and leaves the draft banner out', async () => {
@@ -347,7 +375,7 @@ describe('the English policy follows the Arabic (R1 T208, Q9)', () => {
     const english = pageBlocks(await page('?lang=en'));
     expect(kinds(english)).toEqual(kinds(arabic));
     expect(numbers(english)).toEqual(numbers(arabic));
-    expect(english[0]).toBe('p:Last updated: 2026-12-23');
+    expect(english[0]).toBe('p:Last updated: 2026-12-24');
     expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
     expect(await page('?lang=en')).toMatch(/<h2 id="delete-account">7\. /u);
   });

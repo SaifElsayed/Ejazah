@@ -553,6 +553,24 @@ come first. A mismatch refuses to start, naming the
 key, never its value. The closed test's data is not carried to launch: the
 database starts clean.
 
+**Open the public site** (002:T290; the gateway approves an account only with a published site) — on
+`https://<domain>`: one page, with links to the legal ones. Until it is opened the bare domain opens the
+privacy policy. It carries no price (the owner, 2026-12-24), and the gateway's message of 2026-12-16 asks
+for clear prices in pounds: ask it whether those inside the app are enough. On the server:
+
+1. `ijazah-set-env PUBLIC_SITE_PHONE`, the business phone, digits and spaces with a `+` first at most.
+   Everyone can read it: on the page and in the privacy policy, §1. In the policy it shows from the restart
+   on, even while the page is closed.
+2. Only if the gateway asks for the whole address: `ijazah-set-env PUBLIC_SITE_ADDRESS`. Unset, the page
+   says «الجيزة، مصر».
+3. Only once the app is in production on Google Play: `ijazah-set-env PUBLIC_SITE_STORE_URL`,
+   `https://play.google.com/store/apps/details?id=com.ijazah.app`, which shows its buttons.
+4. `ijazah-set-env PUBLIC_SITE`, the word `on`; `systemctl restart ijazah-api`; then
+   `curl -sI https://<domain>/` answers 200.
+
+To close it: the same with `off`. To change the phone: step 1 and the restart. To take it away:
+`sed -i '/^PUBLIC_SITE_PHONE=/d' /etc/ijazah/api.env` and the restart. Neither needs a new version of the app.
+
 Before `live`, in this order:
 
 1. **The store reviewer's booking is ended, and the panel's payments page is
@@ -915,8 +933,8 @@ needs no change to it. The steps of 12/1, on the host:
    host, no path), `SENTRY_ORIGIN` (`https://` and the host of
    `VITE_SENTRY_DSN`, so the panel's crash reports leave the browser; unset,
    they are refused and nothing else changes), `API_SITE` (the API's host,
-   e.g. `api.<domain>`), `WEB_SITE` (the public site, the domain itself: the
-   Terms, the privacy policy and the deletion page answer there too, and
+   e.g. `api.<domain>`), `WEB_SITE` (the public site, the domain itself: its own
+   page, the Terms, the privacy policy and the deletion page answer there, and
    nothing else of the API's; its DNS record comes first, or Caddy cannot get
    its certificate; unset, that site alone answers nobody: leave the line out, never
    set it empty, since Caddy then refuses the whole file) and `API_UPSTREAM` (the API's own address, as Caddy

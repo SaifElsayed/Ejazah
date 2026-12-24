@@ -49,17 +49,21 @@
 
 # The public site (002:T267, the owner's word of 2026-12-23): the pages a person or a store reads,
 # the Terms, the privacy policy and the account's deletion, with the stylesheets they load, all the
-# API's own. Nothing else of the API answers here: no call, no upload, no webhook. The bare address
-# opens the privacy policy until the site has a home page.
+# API's own. Nothing else of the API answers here: no call, no upload, no webhook. 002:T290: the bare
+# address is the site's own page (`/home` on the API), which the API sends to the privacy policy while
+# PUBLIC_SITE is off.
 {$WEB_SITE:web-site-unset.invalid:80} {
-	@pages path /terms /privacy /delete-account /delete-account/confirm /public/design/*
+	@pages path /home /terms /privacy /delete-account /delete-account/confirm /public/design/*
 	handle @pages {
 		reverse_proxy {$API_UPSTREAM} {
 			header_up X-Forwarded-For {client_ip}
 		}
 	}
 	handle / {
-		redir * /privacy 302
+		rewrite * /home
+		reverse_proxy {$API_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle {
 		respond 404

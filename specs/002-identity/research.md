@@ -334,7 +334,8 @@ interpolation; a value is marked safe only by `raw()` on a string the server
 built), a page layout (`lang`, `dir`, the stylesheet link, no inline script),
 and a route helper that applies the anonymous rate limit and the strict
 `Content-Security-Policy` (`default-src 'none'; style-src 'self'; img-src
-'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`) over the
+'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri
+'none'`, the fonts for the public site's page, 002:T290) over the
 security-headers middleware already in place; no `Set-Cookie` can be emitted
 from these routes (the helper strips it). The design's stylesheet is served as
 static assets under `/public/design/` from a copy the token build writes into

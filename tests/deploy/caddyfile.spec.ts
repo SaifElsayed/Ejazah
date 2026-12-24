@@ -122,21 +122,24 @@ describe('the API’s host behind Cloudflare, deploy/Caddyfile (T188)', () => {
 });
 
 // 002:T267: the legal pages on the domain itself.
+
+// 002:T290: the site's own pages, and the bare address is its home page.
 describe('the public site, deploy/Caddyfile (T267)', () => {
   const webSite = blockAfter(joinedLines, '{$WEB_SITE:web-site-unset.invalid:80} {');
 
-  it('proxies the legal pages, their stylesheets and nothing else of the API’s', () => {
+  it('proxies the site’s page, the legal ones, their stylesheets and nothing else of the API’s', () => {
     const [pages = '', ...more] = webSite.filter((line) => line.startsWith('@pages '));
     expect(more).toEqual([]);
     expect(pages.split(/\s+/).slice(1)).toEqual([
       'path',
+      '/home',
       '/terms',
       '/privacy',
       '/delete-account',
       '/delete-account/confirm',
       '/public/design/*',
     ]);
-    expect(webSite.filter((line) => line.startsWith('reverse_proxy'))).toHaveLength(1);
+    expect(webSite.filter((line) => line.startsWith('reverse_proxy'))).toHaveLength(2);
     const handled = blockAfter(webSite, 'handle @pages {');
     expect(blockAfter(handled, 'reverse_proxy {$API_UPSTREAM} {')).toEqual([
       'header_up X-Forwarded-For {client_ip}',
@@ -149,8 +152,13 @@ describe('the public site, deploy/Caddyfile (T267)', () => {
     expect(caddyfile).not.toContain('{$WEB_SITE} {');
   });
 
-  it('opens the policy at the bare address and answers 404 elsewhere', () => {
-    expect(blockAfter(webSite, 'handle / {')).toEqual(['redir * /privacy 302']);
+  it('opens the home page at the bare address and answers 404 elsewhere', () => {
+    expect(blockAfter(webSite, 'handle / {')).toEqual([
+      'rewrite * /home',
+      'reverse_proxy {$API_UPSTREAM} {',
+      'header_up X-Forwarded-For {client_ip}',
+      '}',
+    ]);
     expect(blockAfter(webSite, 'handle {')).toEqual(['respond 404']);
   });
 });
