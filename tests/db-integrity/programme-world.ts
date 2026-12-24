@@ -49,6 +49,7 @@ import {
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
 import {
   assessmentFeeKeptOf,
+  assessmentFeeReviewOf,
   assessmentFeeStandsOf,
   assessmentPaidOf,
   checkoutOrdersAmong,
@@ -328,6 +329,8 @@ export async function programmeWorld() {
         monthOrders: programmeMonthOrdersOf,
         cardOf: programmeCardOf,
         assessmentPaidOf,
+        // 006:T082: as `main.ts` binds it.
+        feeReviewOf: assessmentFeeReviewOf,
       },
     });
     const checkout = createCheckoutServices({

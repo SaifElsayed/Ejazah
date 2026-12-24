@@ -624,7 +624,28 @@ export function assessmentHeld(sessions: readonly ReleaseSession[]): boolean {
  */
 function assessmentOwed(reason: string, sessions: readonly ReleaseSession[]): boolean {
   if (reason !== 'assessment_refused') return assessmentHeld(sessions);
+  return assessmentMissed(sessions);
+}
+
+/** Whether the student missed the assessment, session 1 or a make-up of it. */
+function assessmentMissed(sessions: readonly ReleaseSession[]): boolean {
   return sessions.some((one) => valuedSequence(one) === 1 && one.outcome === 'student_no_show');
+}
+
+/**
+ * 006:T082 (SRS DEC-199): on a recitation teacher's dropout, whether the assessment's fee goes back to
+ * the student whole: nothing but the assessment was paid, and the student did not miss it. Held or
+ * not, the teacher takes nothing of it, by an excused release either.
+ */
+export function assessmentGoesBack(
+  orders: readonly Pick<ReleaseOrder, 'kind'>[],
+  sessions: readonly ReleaseSession[],
+): boolean {
+  return (
+    orders.length > 0 &&
+    orders.every(({ kind }) => kind === 'assessment') &&
+    !assessmentMissed(sessions)
+  );
 }
 
 /**
@@ -673,6 +694,24 @@ export function withheldBy(
   }
   return facts.caseOpen ? 'waits_for_case' : undefined;
 }
+
+/**
+ * 006:T082 (SRS DEC-199): the reason of the case that asks for the assessment's fee back whole, or
+ * undefined: the teacher's dropout before the rest was paid (on the ijazah track whether or not the
+ * student missed the assessment, DEC-85), or the request that names the fee itself (DEC-183).
+ */
+export function feeAskedBackBy(facts: ReleaseFacts): string | undefined {
+  const { enrollment, orders, sessions, caseReasons } = facts;
+  const onlyAssessment = orders.every(({ kind }) => kind === 'assessment');
+  if (!onlyAssessment) return undefined;
+  if (caseReasons.includes(FEE_REQUEST)) return FEE_REQUEST;
+  const back = enrollment.track === 'ijazah_track' || assessmentGoesBack(orders, sessions);
+  if (!back || closingCauseIn(facts) !== 'teacher_dropout') return undefined;
+  return closingRelease(caseReasons)?.reason;
+}
+
+/** 006:T079: the case the administration's close opens for the assessment's fee (booking's). */
+const FEE_REQUEST = 'assessment_refund_request';
 
 /** When the releases are planned, and the dispute window then. */
 export interface PlanAt {
@@ -980,13 +1019,14 @@ export type ExcusedCap =
  * = 385.00 (006:T035, FR-765: a month at most). A computation read when the release is added, never a planned release (DEC-119).
  * 003:T147 (SRS DEC-160): of the price before the discount the platform bears, so its addition is in it:
  * 385.00 too at 50 % and at 100 %.
+ * 006:T082 (SRS DEC-199): nothing where the assessment's fee goes back whole (`assessmentGoesBack`).
  */
 export function excusedCapOf(facts: ReleaseFacts): ExcusedCap {
   if (facts.enrollment.track !== 'recitation') return { cause: 'not_recitation' };
   if (closingCauseIn(facts) !== 'teacher_dropout') return { cause: 'not_teacher_dropout' };
-  const taken = facts.sessions.filter(
-    ({ outcome }) => outcome !== undefined && CONSUMED.has(outcome),
-  );
+  const taken = assessmentGoesBack(facts.orders, facts.sessions)
+    ? []
+    : facts.sessions.filter(({ outcome }) => outcome !== undefined && CONSUMED.has(outcome));
   const share_piasters = shareOfTaken(shareFacts(facts, piasters(0)), taken);
   const most_piasters = awaitsPounds(facts)
     ? shareOfTaken(shareFacts(facts, moreThanAny_piasters), taken)

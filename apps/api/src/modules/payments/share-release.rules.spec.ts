@@ -1986,6 +1986,39 @@ describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
     });
   });
 
+  // 006:T082 (SRS DEC-199): with nothing paid but the assessment its fee goes back whole, so nothing of
+  // it is left to release, by the rules or by an excuse.
+  it('006:T082: releases nothing of an assessment whose fee goes back, and admits no excused release', () => {
+    const ended = (outcome: 'done' | 'student_no_show') => {
+      const one = dropout({
+        orders: [RECITATION_ASSESSMENT],
+        status: 'cancelled',
+        cancellationReason: 'admin',
+        delivered: 1,
+        caseReasons: ['teacher_ended'],
+      });
+      return {
+        ...one,
+        sessions: one.sessions.map((session) =>
+          session.sequenceNumber === 1 ? { ...session, outcome } : session,
+        ),
+      };
+    };
+    const at = { windowHours: 48, now: new Date('2027-12-01T00:00:00Z') };
+    for (const outcome of ['done', 'student_no_show'] as const) {
+      expect(plannedReleases(ended(outcome), at)).toEqual([]);
+    }
+    expect(excusedCapOf(ended('done'))).toEqual({
+      cause: 'capped',
+      cap_piasters: piasters(0),
+      addition_piasters: piasters(0),
+      sessions: 0,
+    });
+    expect(excusedCapOf(ended('student_no_show'))).toMatchObject({
+      cap_piasters: piasters(21_000),
+    });
+  });
+
   it('red first: refuses the ijazah track, and a recitation enrollment not closed as a teacher’s dropout', () => {
     expect(
       excusedCapOf(

@@ -387,6 +387,12 @@ const CAUSE: Readonly<Record<CaseAmount['cause'], MessageKey>> = {
   direct_end: 'admin.money.caseAmount.cause.directEnd',
 };
 
+/** 006:T082 (SRS DEC-199): a teacher who stopped before the rest was paid is said as such. */
+const causeOf = (amount: CaseAmount): MessageKey =>
+  amount.cause === 'recitation_dropout' && amount.assessmentOnly === true
+    ? 'admin.money.caseAmount.cause.assessmentDropout'
+    : CAUSE[amount.cause];
+
 /** How a part is written: in pounds, in the orders' currency, or in both. */
 interface Writers {
   readonly pounds: (value: number) => string;
@@ -567,7 +573,7 @@ function CaseAmountSection({
   return (
     <section className="section" aria-label={t('admin.money.caseAmount.title')}>
       <h2 className="group-label">{t('admin.money.caseAmount.title')}</h2>
-      <p className="text-callout">{t(CAUSE[amount.cause])}</p>
+      <p className="text-callout">{t(causeOf(amount))}</p>
       <KeyValue
         items={[
           ...parts,

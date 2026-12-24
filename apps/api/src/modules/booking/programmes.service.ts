@@ -1889,6 +1889,9 @@ function isActiveTeacher(standing: Awaited<ReturnType<typeof readStanding>>): bo
 // (006:T015, PR #158 r2 Follow-up 1, Q-8 (a)) `payment_processing` while a programme order of the
 // enrollment is payable, or paid and not yet processed by the confirm step (payments'
 // `checkoutOrdersAmong`, handed in as `orders`, its rows locked after the enrollment's).
+// 006:T083 (SRS DEC-199): `offer_late` while the offer is awaited past its due instant, to one who paid
+// the assessment's fee: the cancellation keeps it, the report of the late offer gives it back. One with
+// nothing paid cancels at any time; a carried fee is then free for another package (T080).
 // `enrollment` to both parties after the commit.
 //
 // THE WINDOWS' STEP (R-508's step 1, for T015's `advance-programmes`). One programme in a transaction
@@ -1920,6 +1923,8 @@ export interface ProgrammeCancelStore {
     enrollmentId: string,
     answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
+  /** 006:T083: the latest `no_offer` extension, which moves the offer's due instant. */
+  lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
 }
 
 export const programmeCancelStore: ProgrammeCancelStore = {
@@ -1927,6 +1932,7 @@ export const programmeCancelStore: ProgrammeCancelStore = {
   lockProgramme: (tx, enrollmentId) => lockRows(tx, 'programmes', [enrollmentId]),
   lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
   assessmentOutcome: assessmentOutcomeHeld,
+  lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
 };
 
 /** The states the student may cancel in: before any payment of the rest. */
@@ -1977,8 +1983,19 @@ export function cancelProgramme(
       if (basis.kind !== 'delivered' && basis.kind !== 'booked') {
         throw refused('assessment_not_settled');
       }
+      const at = await (dependencies.clock ?? clockTimestamp)(tx);
+      if (facts.state === 'awaiting_offer' && facts.assessmentKind === 'paid') {
+        const window = offerWindowOf(
+          basis,
+          await store.lastExtendedAt(tx, facts.enrollmentId),
+          await readOfferTiming(dependencies.settings),
+        );
+        // Late as `programme.reportLateOffer` reads it.
+        if (window.delivered && at.getTime() > window.offerDueAt.getTime()) {
+          throw refused('offer_late');
+        }
+      }
       if (dependencies.orders !== undefined) {
-        const at = await (dependencies.clock ?? clockTimestamp)(tx);
         if (orderPending(await dependencies.orders(tx, [facts.enrollmentId], at), facts)) {
           throw refused('payment_processing');
         }
@@ -3175,6 +3192,14 @@ export interface ProgrammeReadPayments {
    * one where the composition root hands none in.
    */
   readonly chargeable?: (currency: Currency) => boolean;
+  /**
+   * 006:T082 (SRS DEC-199): payments' `assessmentFeeReviewOf`: the case that asks for the assessment's
+   * fee back whole, still `open` or `settled`; null for none. Unbound, nothing is said.
+   */
+  readonly feeReviewOf?: (
+    tx: Transaction,
+    enrollmentId: string,
+  ) => Promise<'open' | 'settled' | null>;
 }
 
 /** What `programme.get` reads of booking's rows and the owners' entries; stood in by a spec. */
@@ -3609,7 +3634,7 @@ function monthNotChargeable(
 
 const isoOrNull = (at: Date | null): string | null => (at === null ? null : at.toISOString());
 
-/** §3.14 (SRS DEC-114): the hours before `payBy` the student's reminder line shows from (12). */
+/** §3.14 (SRS DEC-114): the hours before `payBy` the student's reminder line shows from (24). */
 export const PROGRAMME_PAY_REMINDER_HOURS_SETTING = 'programme_pay_reminder_hours';
 
 /**
@@ -3754,7 +3779,7 @@ export async function readProgramme(
     readonly earlyDays: number;
     /** 006:T020: `programme_stop_request_days` (7), read before the transaction. */
     readonly stopDays: number;
-    /** 006:T019: `programme_pay_reminder_hours` (12, DEC-114), read before the transaction. */
+    /** 006:T019: `programme_pay_reminder_hours` (24, DEC-200), read before the transaction. */
     readonly reminderHours: number;
     /** B-P4 round 2 (Q-B2 (a)); 006:T079: the offer's settings, read before the transaction. */
     readonly offerTiming: OfferTiming;
@@ -3870,8 +3895,13 @@ export async function readProgramme(
   const mayBookAgain = async () =>
     (await dependencies.bookAgainOpen?.(tx, { teacherUserId, track })) ?? false;
   const bookAgainOpen = offerLapsed && (await mayBookAgain());
-  // 006:T080 (SRS DEC-186): said while the offer may still be left unpaid, and once it was.
-  const unpaid = !isTeacher && (offerLapsed || view.state === 'offered');
+  // 006:T080 (SRS DEC-186): said while the offer may still be left unpaid, and once it was; 006:T083:
+  // and while it is awaited with nothing paid, which the student may cancel.
+  const unpaid =
+    !isTeacher &&
+    (offerLapsed ||
+      view.state === 'offered' ||
+      (view.state === 'awaiting_offer' && view.assessmentKind === 'none'));
   const feeCarries =
     unpaid &&
     feeOf !== null &&
@@ -3879,8 +3909,14 @@ export async function readProgramme(
       ? bookAgainOpen &&
         (await carriedFeeOf(tx, view, dependencies.feeKept, store.unusedFeesOf)) === feeOf
       : ((await dependencies.feeKept?.(tx, feeOf)) ?? false) && (await mayBookAgain()));
+  // 006:T082 (SRS DEC-199): asked only of a closed programme whose assessment was paid.
+  const feeReview =
+    !isTeacher && view.state === 'closed' && view.assessmentKind === 'paid'
+      ? ((await payments.feeReviewOf?.(tx, enrollmentId)) ?? null)
+      : null;
   return {
     state: view.state,
+    ...(feeReview === null ? {} : { feeReview }),
     offerDueAt: isoOrNull(view.offerDueAt),
     ...(view.offerClosesAt === null ? {} : { offerClosesAt: view.offerClosesAt.toISOString() }),
     // 006:T079 (SRS DEC-183): the student's report of a late offer, by the procedure's own rule.

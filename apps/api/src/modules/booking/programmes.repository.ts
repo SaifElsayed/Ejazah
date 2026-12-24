@@ -13,6 +13,7 @@ import { type Piasters, piasters, toPlainNumber, usdCents } from '@ijazah/money'
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { ProgrammeUsdPriceRow } from '../catalog/index.js';
+import type { SuspendedPayWindow } from './programmes.rules.js';
 
 type Client = Pick<Transaction, 'programme'>;
 
@@ -992,7 +993,35 @@ export async function programmePreferencesOf(
   return { durationMinutes: minutes.success ? minutes.data : null };
 }
 
-/** An administrator's extension of a `pay_blocked` item: `pay_by_at` moved, only while `offered`. */
+/**
+ * 006:T081 (SRS DEC-198): what a suspension's close reads of the time to pay; null unless the
+ * programme is `offered`. The caller holds its row.
+ */
+export async function suspendedPayWindowOf(
+  tx: Pick<Transaction, 'programme' | 'programmeRequest'>,
+  enrollmentId: string,
+): Promise<SuspendedPayWindow | null> {
+  const row = await tx.programme.findUnique({
+    where: { enrollmentId },
+    select: { state: true, offeredAt: true, payByAt: true },
+  });
+  if (row?.state !== 'offered' || row.offeredAt === null || row.payByAt === null) return null;
+  const extended = await tx.programmeRequest.findFirst({
+    where: { enrollmentId, kind: 'pay_blocked', status: 'extended' },
+    orderBy: { id: 'desc' },
+    select: { decidedAt: true },
+  });
+  return {
+    payByAt: row.payByAt,
+    offeredAt: row.offeredAt,
+    extendedAt: extended?.decidedAt ?? null,
+  };
+}
+
+/**
+ * `pay_by_at` moved, only while `offered`: an administrator's extension of a `pay_blocked` item, or
+ * (006:T081) a suspension's close.
+ */
 export async function writePayBy(
   tx: Client,
   enrollmentId: string,

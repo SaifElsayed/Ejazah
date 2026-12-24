@@ -213,6 +213,34 @@ describe('«ملاحظات التقييم» on the student’s details', () => {
   });
 });
 
+describe('the assessment’s fee under review (006:T082, SRS DEC-199)', () => {
+  const SUPPORT = 'للاستفسار تواصل مع الدعم';
+  const shownFor = async (feeReview: object) => {
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail('closed', 'cancelled'));
+    mockApi.api.programme.get.query.mockResolvedValue(
+      programme({ state: 'closed', notes: null, ...feeReview }),
+    );
+    await renderIn('rtl', page());
+    await waitFor(() => expect(mockApi.api.programme.get.query).toHaveBeenCalled());
+    await waitFor(() => expect(queries.isFetching()).toBe(0));
+    return texts();
+  };
+
+  it.each([
+    ['open', 'تراجع الإدارة ردّ رسوم حلقة التقييم إليك.'],
+    ['settled', 'انتهت الإدارة من مراجعة رسوم حلقة التقييم.'],
+  ])('%s: says so, with the way to the support', async (feeReview, line) => {
+    const drawn = await shownFor({ feeReview });
+    expect(drawn).toEqual(expect.arrayContaining([line, SUPPORT]));
+  });
+
+  it('nothing where the server says nothing of it', async () => {
+    const drawn = await shownFor({});
+    expect(drawn).not.toContain(SUPPORT);
+    expect(drawn.some((text) => text.includes('رسوم حلقة التقييم'))).toBe(false);
+  });
+});
+
 describe('«احجز من جديد» on the lapsed offer (006:T050)', () => {
   it('opens the page of this enrollment’s teacher', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(detail('closed', 'cancelled'));

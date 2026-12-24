@@ -92,6 +92,13 @@ describe('an earlier assessment’s fee reaches every service that carries it (0
   });
 });
 
+describe('the assessment’s fee under review reaches the student’s page (006:T082)', () => {
+  it('main.ts hands payments’ answer among the programme’s reads', () => {
+    const [call] = callsOf('main.ts', 'booking.createBookingServices');
+    expect(call?.get('programmeReads')).toContain('feeReviewOf: payments.assessmentFeeReviewOf');
+  });
+});
+
 describe('the checkout prices in the hold’s country and settles an order of 0 (006:T059, T061)', () => {
   it('main.ts binds both', () => {
     const [call] = callsOf('main.ts', 'payments.createCheckoutServices');

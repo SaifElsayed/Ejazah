@@ -132,6 +132,7 @@
       "programmeCancelRefusal": [
         "assessment_not_settled",
         "closed",
+        "offer_late",
         "payment_processing",
         "rest_paid"
       ],
@@ -2015,6 +2016,7 @@
           "$.parties.teacher.displayName": { "required": true, "type": "null|string" },
           "$.parties.teacher.userId": { "required": true, "type": "string" },
           "$.revisable": { "required": true, "type": "boolean" },
+          "$.revisableUntil": { "type": "string" },
           "$.revisions": { "required": true, "type": "array" },
           "$.revisions[]": { "type": "object" },
           "$.revisions[].outcomeAfter": {
@@ -3583,6 +3585,7 @@
           "$.amount": { "type": "object" },
           "$.amount.additionReleased_piasters": { "type": "integer" },
           "$.amount.additionStopped_piasters": { "type": "integer" },
+          "$.amount.assessmentOnly": { "type": "boolean", "values": ["true"] },
           "$.amount.cause": {
             "required": true,
             "type": "string",
@@ -9561,6 +9564,7 @@
           "$.card.last4": { "required": true, "type": "string" },
           "$.chargePending": { "required": true, "type": "boolean" },
           "$.feeCarries": { "type": "boolean" },
+          "$.feeReview": { "type": "string", "values": ["open", "settled"] },
           "$.monthCount": { "required": true, "type": "integer|null" },
           "$.monthsPaid": { "required": true, "type": "integer" },
           "$.nextDueAt": { "required": true, "type": "null|string" },
@@ -11205,6 +11209,7 @@
           "$": { "type": "object" },
           "$.assessmentPostponeOpen": { "type": "boolean" },
           "$.attendance": { "type": "object" },
+          "$.attendance.countsIfMet": { "type": "boolean" },
           "$.attendance.enteredInTime": { "required": true, "type": "boolean" },
           "$.attendance.entryUntil": { "required": true, "type": "string" },
           "$.attendance.met": { "required": true, "type": "boolean" },

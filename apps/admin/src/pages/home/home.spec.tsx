@@ -83,6 +83,42 @@ describe('AdminHome (FR-176)', () => {
     }
   });
 
+  // 002:T286 (SRS DEC-200): a waiting exchange rate is seen, above everything and in the side list.
+  it('says, above everything and in the sidebar, how many exchange rates wait, and leads to them', async () => {
+    const summary = (exchangeRates?: object) => ({
+      queues: {
+        applications: { open: 0, waitingOnApplicant: 0 },
+        credentials: { open: 0, addedSubjects: 0 },
+      },
+      latestActions: [],
+      ...(exchangeRates === undefined ? {} : { exchangeRates }),
+    });
+    const entry = async (t: typeof ar) =>
+      within(
+        await screen.findByRole('complementary', { name: t('admin.nav.a11y.panel') }),
+      ).getByRole('link', { name: (name) => name.startsWith(t('admin.pricing.title')) });
+    await inBothLocales(
+      () => open(fakeApi(summary({ waiting: 2, stale: 1, oldestStaleHours: 76 }))),
+      async (t) => {
+        const title = await screen.findByText(t('admin.home.ratesWaiting.title', { count: 2 }));
+        expect(screen.getByText(t('admin.home.ratesWaiting.text'))).toBeTruthy();
+        const queues = screen.getByText(t('admin.home.openQueues'));
+        expect(title.compareDocumentPosition(queues)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        // The late one is not counted: nothing waits for a decision there.
+        expect((await entry(t)).querySelector('.nav-item__count')?.textContent).toBe('2');
+        fireEvent.click(screen.getByText(t('admin.home.ratesWaiting.open')));
+        await waitFor(() => expect(currentPath()).toBe('/pricing?part=rates'));
+      },
+    );
+    for (const rates of [{ waiting: 0, stale: 1, oldestStaleHours: 76 }, undefined]) {
+      const { view } = open(fakeApi(summary(rates)));
+      await screen.findByText(ar('admin.home.openQueues'));
+      expect(screen.queryByText(ar('admin.home.ratesWaiting.text'))).toBeNull();
+      expect((await entry(ar)).querySelector('.nav-item__count')).toBeNull();
+      view.unmount();
+    }
+  });
+
   // 006:T065 (FR-809, FR-817): the exchange rates' card, on a summary that carries them.
   it('counts the rates that wait and the late currencies, and leads to the rates', async () => {
     const summary = (exchangeRates?: object) => ({

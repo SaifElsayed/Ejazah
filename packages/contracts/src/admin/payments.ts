@@ -409,7 +409,16 @@ export const paymentsCaseAmount = z.discriminatedUnion('cause', [
     earlierAssessment_piasters: casePiasters.optional(),
   }),
   /** A teacher's dropout on recitation. */
-  z.object({ cause: z.literal('recitation_dropout'), ...sessionsRefund, ...excusableCap }),
+  z.object({
+    cause: z.literal('recitation_dropout'),
+    ...sessionsRefund,
+    ...excusableCap,
+    /**
+     * 006:T082 (SRS DEC-199): before the rest was paid: the refund is the assessment's fee, whole,
+     * taken or not. Absent otherwise. Additive (R-API-9).
+     */
+    assessmentOnly: z.literal(true).exactOptional(),
+  }),
   /** A close on a complaint against the student. */
   z.object({ cause: z.literal('student_complaint_close'), ...sessionsRefund }),
   /**

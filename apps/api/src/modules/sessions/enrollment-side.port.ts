@@ -235,6 +235,12 @@ export interface EnrollmentSide extends AssessmentSide {
     partyReason?: string,
   ): Promise<boolean>;
   /**
+   * 006:T081 (SRS DEC-198): a suspension case of the enrollment closed at `at` with the enrollment
+   * going on, on the same transaction: with no other open, an `offered` programme's `pay_by_at`
+   * moves by the time paying was shut; whether it moved. The caller holds `lockEnrollments`.
+   */
+  resumePayWindow(tx: Transaction, id: string, at: Date): Promise<boolean>;
+  /**
    * T082 (the note under T082, Q-R15 (a)): booking's release core (`slot-release.service.ts`'
    * `releaseHeldSlot`), with no key, audit, limit or log: T070's locks (`lockKey('teacher-slots')`,
    * the slot, the enrollment; a direct end holds them all already), the enrollment read again, and

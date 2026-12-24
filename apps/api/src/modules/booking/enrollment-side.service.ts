@@ -58,6 +58,11 @@
 // items `withdrawn`, payments' `deleteProgrammeCard` called (T013: the card deleted), one line.
 // Both composition roots bind payments' entry and the log (`programmes`); a caller that binds none
 // (a spec) deletes no card and writes no line.
+//
+// 006:T081 (SRS DEC-198): `resumePayWindow` moves an `offered` programme's `pay_by_at` as the last
+// suspension case of its enrollment closes (`programmes.rules.ts`), on the closing's transaction and
+// under the programme's row `lockEnrollments` took, so the windows' step, which waits on that row, reads
+// the case closed and the deadline moved together. One line of ids and the two instants.
 import { type DayOfWeek, firstOccurrenceAfter, type LocalDate } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -66,6 +71,7 @@ import type { LockedTable } from '../../platform/db/row-lock.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { readSlot, type SlotRow, teacherSlotsOf } from '../catalog/index.js';
+import { suspensionSpansOf } from '../moderation/index.js';
 import {
   type EnrollmentEventEntry,
   type EnrollmentPageFilter,
@@ -107,6 +113,8 @@ import {
   recordNotHeldAnswer,
   recordNotHeldClaim,
 } from './assessment-claims.repository.js';
+import { suspendedPayWindowOf, writePayBy } from './programmes.repository.js';
+import { payByAfterSuspension } from './programmes.rules.js';
 import { programmeTimesOf } from './programmes.service.js';
 import { packageSessionsOn } from './session-overlap.service.js';
 import {
@@ -369,6 +377,17 @@ export function createEnrollmentSide({
       return [...times.values()].sort(
         (one, other) => one.startsAt.getTime() - other.startsAt.getTime(),
       );
+    },
+    resumePayWindow: async (tx, id, at) => {
+      const window = await suspendedPayWindowOf(tx, id);
+      if (window === null) return false;
+      const payByAt = payByAfterSuspension(window, await suspensionSpansOf(tx, id), at);
+      if (payByAt === null || !(await writePayBy(tx, id, payByAt))) return false;
+      programmes.log.info(
+        { enrollmentId: id, reason: 'suspension_closed', from: window.payByAt, payByAt },
+        'A programme’s time to pay moved by the time a suspension stood open',
+      );
+      return true;
     },
     // T082 (Q-R15 (a)): the release's core for a direct end, its instant or null when not held.
     releaseHeldSlot: async (tx, id) => {

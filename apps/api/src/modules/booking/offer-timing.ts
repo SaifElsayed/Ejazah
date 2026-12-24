@@ -9,7 +9,7 @@ import type { OfferTiming } from './programmes.rules.js';
 export const PROGRAMME_OFFER_HOURS_SETTING = 'programme_offer_hours';
 /** §3.14: the hours after which no offer is accepted (0 by default: the time is open). */
 export const PROGRAMME_OFFER_LIMIT_HOURS_SETTING = 'programme_offer_limit_hours';
-/** §3.14: the days after which a missing offer nobody reported reaches the administration (7). */
+/** §3.14: the days after which a missing offer nobody reported reaches the administration (3). */
 export const PROGRAMME_OFFER_QUIET_DAYS_SETTING = 'programme_offer_quiet_days';
 
 export async function readOfferTiming(settings: SettingsReader): Promise<OfferTiming> {

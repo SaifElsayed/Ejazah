@@ -6,7 +6,8 @@
 //
 // The signed-in administrator's name (`auth.me`) and the two queues' open counts (`home.summary`,
 // the cache key the pages share) are read here (T073): the applications in review, the credentials
-// waiting. 004:T102: and the eight other queues' (`waiting`), each entry naming its queue.
+// waiting. 004:T102: and the eight other queues' (`waiting`), each entry naming its queue. 002:T286 (SRS
+// DEC-200): and the exchange rates that wait for a decision, beside «الأسعار والدول».
 import type { HomeSummaryOutput } from '@ijazah/contracts/admin';
 import { useLocation, useNavigate } from 'react-router';
 
@@ -24,7 +25,7 @@ interface NavEntry {
   readonly label: MessageKey;
   readonly icon: IconName;
   /** The queue whose open count the entry shows. */
-  readonly queue?: 'applications' | 'credentials' | WaitingQueueName;
+  readonly queue?: 'applications' | 'credentials' | 'exchangeRates' | WaitingQueueName;
 }
 
 /** The entries of this phase, in the board's groups and order. */
@@ -110,7 +111,12 @@ export const NAV_GROUPS: readonly {
         queue: 'payouts',
       },
       // 006:T065: «الأسعار والدول», the countries, the exchange rates and the discounts.
-      { path: '/pricing', label: 'admin.pricing.title', icon: 'globe' },
+      {
+        path: '/pricing',
+        label: 'admin.pricing.title',
+        icon: 'globe',
+        queue: 'exchangeRates',
+      },
       // B42 (the note under T048, Q4): the video outages.
       { path: '/outages', label: 'admin.nav.items.outages', icon: 'video-off' },
       // 005:T024 (B49, Q-X2 (a)): the settings page, which leads to the administrators.
@@ -123,6 +129,8 @@ export const NAV_GROUPS: readonly {
 /** An entry's open count; 0 while the summary is unread, or does not carry its queue. */
 function openOf(summary: HomeSummaryOutput | undefined, queue: NavEntry['queue']): number {
   if (summary === undefined || queue === undefined) return 0;
+  // 002:T286: those that wait, not the late ones, which ask for no decision.
+  if (queue === 'exchangeRates') return summary.exchangeRates?.waiting ?? 0;
   return queue === 'applications' || queue === 'credentials'
     ? summary.queues[queue].open
     : (summary.waiting?.[queue].open ?? 0);

@@ -703,6 +703,76 @@ describe('006:T027 a recitation programme’s teacher dropout (FR-753, Q-m2 (a))
   });
 });
 
+// 006:T082 (SRS DEC-199; the owner, 2026-12-24, «الـ500 ترجع للطالب كاملة، والمعلم ياخد 0»): the teacher does not go
+// on before the rest is paid: the assessment's fee, 500 EGP, goes back whole, taken or not.
+describe('006:T082 the assessment’s fee where the teacher does not go on (DEC-199)', () => {
+  const FEE = programmeOrder(0, 'assessment', 50_000, 35_000);
+  const REST = programmeOrder(1, 'rest_in_full', 50_000, 35_000);
+  const closed = (
+    outcomes: readonly ReleaseSession[],
+    more: Partial<CaseAmountFacts> = {},
+  ): CaseAmountFacts =>
+    facts({
+      reason: 'teacher_ended',
+      sessionCount: 5,
+      programme: true,
+      orders: [FEE],
+      sessions: outcomes,
+      ...more,
+    });
+  const WHOLE = {
+    cause: 'recitation_dropout',
+    assessmentOnly: true,
+    refund_piasters: EGP(500),
+    release_piasters: EGP(0),
+    refunded_piasters: EGP(0),
+  };
+
+  it.each([
+    ['held', [at(1, 'done')]],
+    ['not held yet', [at(1, 'cancelled_by_admin')]],
+    ['held at its make-up', [at(1, 'teacher_no_show'), at(6, 'done', 1)]],
+  ])('%s: 500 back, 0 to the teacher', (_name, sessions) => {
+    expect(inPounds(closed(sessions))).toEqual(WHOLE);
+  });
+
+  it('an administrator’s end that covered the teacher’s suspension is the same', () => {
+    expect(
+      inPounds(closed([at(1, 'done')], { reason: 'admin_ended', coversSuspension: true })),
+    ).toEqual(WHOLE);
+    expect(inPounds(closed([at(1, 'done')], { reason: 'admin_ended' }))).toMatchObject({
+      cause: 'direct_end',
+      refund_piasters: EGP(0),
+    });
+  });
+
+  it.each([
+    ['the assessment', [at(1, 'student_no_show')]],
+    ['its make-up', [at(1, 'teacher_no_show'), at(6, 'student_no_show', 1)]],
+  ])('the student missed %s: nothing back, nothing to the teacher', (_name, sessions) => {
+    expect(inPounds(closed(sessions))).toEqual({
+      cause: 'recitation_dropout',
+      refund_piasters: EGP(0),
+      release_piasters: EGP(0),
+      refunded_piasters: EGP(0),
+    });
+  });
+
+  it('once the rest is paid the assessment held is not refunded (DEC-119)', () => {
+    const amount = inPounds(
+      closed([at(1, 'done'), { ...at(2, 'cancelled_by_admin'), programmeMonth: 1 }], {
+        orders: [FEE, REST],
+      }),
+    );
+    expect(amount).toMatchObject({ refund_piasters: EGP(500), release_piasters: EGP(0) });
+    expect(amount).not.toHaveProperty('assessmentOnly');
+  });
+
+  it('a package booked again that paid nothing itself has nothing to refund (DEC-186)', () => {
+    expect(caseAmountOf(closed([], { orders: [], carriedFee: FEE }))).toBeUndefined();
+  });
+});
+
 // ---------------------------------------------------------------------------------------------
 // 006:T063 (SRS DEC-151; FR-816; ADR 0031 D6). The worked programme in Egypt, under 50 %: the assessment
 // 75.00 EGP, each month 501.52, 9.00 of it the instalment fee, so the share of a month is 70 % of 492.52.

@@ -96,7 +96,7 @@ function rulingOf(dispute: DisputeView, session: SessionsGetOutput, viewer: View
 }
 
 /** st142: «للاستفسار تواصل مع الدعم», writing to the support's address. */
-function SupportRow() {
+export function SupportRow() {
   const t = useT();
   const support = useWriteToSupport();
   return (

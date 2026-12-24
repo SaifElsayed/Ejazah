@@ -16,6 +16,7 @@ import {
   type OfferPushFacts,
   offerPushOf,
   type PayWindowFacts,
+  payByAfterSuspension,
   payWindowStep,
 } from './programmes.rules.js';
 
@@ -230,6 +231,59 @@ function payFacts(change: Partial<PayWindowFacts> = {}): PayWindowFacts {
     ...change,
   };
 }
+
+describe('the time to pay after a suspension (006:T081, SRS DEC-198)', () => {
+  /** Sent Monday 18:00, to be paid by Thursday 10:00. */
+  const window = { offeredAt: MONDAY_1800, payByAt: THURSDAY_1000, extendedAt: null };
+  const span = (openedAt: Date, closedAt: Date | null) => ({ openedAt, closedAt });
+  const FRIDAY_1000 = new Date('2026-11-27T08:00:00Z');
+
+  it('moves the deadline by as long as the last suspension stood', () => {
+    expect(
+      payByAfterSuspension(window, [span(TUESDAY_1800, FRIDAY_1800)], FRIDAY_1800),
+    ).toStrictEqual(new Date('2026-11-29T08:00:00Z'));
+  });
+
+  it('counts two that overlap once, from the first’s beginning, and only once both are closed', () => {
+    const student = span(TUESDAY_1800, THURSDAY_1800);
+    expect(
+      payByAfterSuspension(window, [span(WEDNESDAY_1000, null), student], THURSDAY_1800),
+    ).toBeNull();
+    expect(
+      payByAfterSuspension(window, [span(WEDNESDAY_1000, FRIDAY_1800), student], FRIDAY_1800),
+    ).toStrictEqual(new Date('2026-11-29T08:00:00Z'));
+  });
+
+  it('leaves out an earlier one, whose time was given already', () => {
+    expect(
+      payByAfterSuspension(
+        window,
+        [span(TUESDAY_1800, WEDNESDAY_1000), span(THURSDAY_1000, FRIDAY_1000)],
+        FRIDAY_1000,
+      ),
+    ).toStrictEqual(FRIDAY_1000);
+  });
+
+  it('counts nothing before the offer, nor before an extension given during it', () => {
+    const since = new Date('2026-11-20T08:00:00Z');
+    expect(payByAfterSuspension(window, [span(since, TUESDAY_1800)], TUESDAY_1800)).toStrictEqual(
+      new Date('2026-11-27T08:00:00Z'),
+    );
+    expect(
+      payByAfterSuspension(
+        { ...window, extendedAt: THURSDAY_1000 },
+        [span(TUESDAY_1800, FRIDAY_1000)],
+        FRIDAY_1000,
+      ),
+    ).toStrictEqual(FRIDAY_1000);
+  });
+
+  it('moves nothing with no suspension, or one closed before the offer', () => {
+    expect(payByAfterSuspension(window, [], FRIDAY_1000)).toBeNull();
+    const before = new Date('2026-11-20T08:00:00Z');
+    expect(payByAfterSuspension(window, [span(before, before)], before)).toBeNull();
+  });
+});
 
 describe('past pay_by_at unpaid: the lapse or the pay_blocked item (FR-706, FR-706b, DEC-101)', () => {
   it('does nothing until pay_by_at has passed, at pay_by_at itself included', () => {

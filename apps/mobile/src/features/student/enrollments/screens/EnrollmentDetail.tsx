@@ -45,6 +45,8 @@
 // 006:T049 (R4; SRS DEC-140; FR-795, FR-801): a programme's «ملاحظات التقييم» with its last edit, read
 // only (`AssessmentNotes`); nothing while there is none or the administration hides it. 006:T050: the
 // lapsed offer's «احجز من جديد» opens this enrollment's teacher's page.
+// 006:T082 (SRS DEC-199): one the teacher did not go on with says its assessment's fee is reviewed
+// (`AssessmentFeeReview`).
 // `EnrollmentSessions` is «كل الحلقات» and, with a `session`, a past session that took place.
 // 004:T105 (decision 6; M6), 002:T241: one whose room ended before it settled is «انتهت الحلقة»
 // (`EndedSession`) while it is read again (`useSettling`), and stays so once «تمت»; settled as an absence,
@@ -113,6 +115,7 @@ import {
   PayReminder,
   ProgrammePanel,
   ProgrammeScreen,
+  AssessmentFeeReview,
   programmePageOf,
   useProgramme,
 } from '../../programme';
@@ -264,6 +267,7 @@ export function EnrollmentDetail() {
         />
       ) : null}
       <ProgrammePart enrollment={shown} zone={zone} />
+      <AssessmentFeeReview review={programme?.feeReview} />
       {shown.programme !== undefined && shown.status === 'confirmed' ? (
         <>
           <TimeRequestCard

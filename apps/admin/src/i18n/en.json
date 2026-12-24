@@ -558,7 +558,7 @@
             "ended": "If the enrollment already ended another way, it is not ended again, and the case closes with no other effect."
           },
           "resolve": {
-            "effect": "Resolving clears the student: the case closes, and for each session the suspension cancelled the student is offered now what a teacher’s absence owes: on recitation a make-up session or a refund, as the student chooses; on the ijazah track a make-up session.",
+            "effect": "Resolving clears the student: the case closes, and the student is offered now a make-up session for each session the suspension cancelled, on recitation and on the ijazah track. No money goes back for these sessions.",
             "ended": "If the enrollment already ended another way, nothing is offered, and those sessions join the case that end opened.",
             "reinstate": "Resolving is refused while the student’s account is suspended; reinstate the account first."
           }
@@ -1584,7 +1584,7 @@
         "banNote": "With \"Ban account\" all their upcoming sessions ({count}) are cancelled and no compensation is owed, unless the administration decides otherwise in the case.",
         "cancel": "Cancel",
         "clearedLabel": "Cleared",
-        "clearedText": "A make-up session for every cancelled session, or a refund of its price. Their enrollment is \"Recitation\", so they choose between the two; on the \"Ijazah track\" compensation is by sessions only.",
+        "clearedText": "A make-up session for each cancelled session, on recitation and on the ijazah track. No money goes back for these sessions.",
         "confirm": "Suspend account",
         "effects": {
           "cancelled": "Every session that falls during the suspension is cancelled, the first on {day} {date}, and the teacher sees them as \"Cancelled by admin\". Their slot becomes available for booking again.",
@@ -1652,7 +1652,7 @@
           "revoke": "The approval is revoked and the subjects removed, the application is rejected with the reason you write, and the account is signed out on every device.",
           "revokeEnds": "{count, plural, =0 {He has no running subscription now.} one {His one running subscription ends, its coming lessons are cancelled and a case opens for it.} other {His # running subscriptions end, their coming lessons are cancelled and a case opens for each.}}",
           "revokeLift": "The withdrawal can be undone at any time: the teacher is approved again, and the programmes it ended stay ended with their cases. An old enrollment that is no programme comes back if its slot is still held for it or free.",
-          "suspend": "The account becomes suspended and is signed out on every device; it sees only the suspension page until reinstated. Their enrollments are paused: their upcoming sessions are cancelled, and each enrollment keeps its slot and an open case. On reinstatement each student is offered, for every cancelled session, on recitation a make-up session or a refund as the student chooses, and on the ijazah track a make-up session."
+          "suspend": "The account becomes suspended and is signed out on every device; it sees only the suspension page until reinstated. Their enrollments are paused: their upcoming sessions are cancelled, and each enrollment keeps its slot and an open case. On reinstatement each student is offered a make-up session for every cancelled session, on recitation and on the ijazah track."
         },
         "kinds": {
           "ban": "Ban account",
@@ -2152,6 +2152,11 @@
         "title": "Pounds to record",
         "hint": "{count, plural, one {# paid order with its pounds not recorded} other {# paid orders with their pounds not recorded}}",
         "clear": "No paid order waits for its pounds"
+      },
+      "ratesWaiting": {
+        "title": "{count, plural, one {# exchange rate waits for your decision} other {# exchange rates wait for your decision}}",
+        "text": "The old rate stays in use until you accept the new one or refuse it.",
+        "open": "Open «Prices and countries»"
       }
     },
     "ijazahRequests": {
@@ -2523,7 +2528,8 @@
           "recitationDropout": "The teacher’s dropout on the recitation track: the sessions not taken are refunded to the student, and nothing is paid to the teacher.",
           "studentComplaintClose": "Closed on a complaint against the student: the sessions after the close are refunded to the student, and the teacher is released the share of the sessions attended and missed up to the close.",
           "studentFaultClose": "Closed on the student’s ban or confirmed fault: nothing is refunded automatically; the sessions owed to the student before the close are refunded, the teacher is released the share of the sessions attended and missed, and the administration decides the rest not taken.",
-          "directEnd": "Ended by the administration: the sessions not taken are refunded to the student, and the teacher is released the share of the sessions attended and missed, less what was already released."
+          "directEnd": "Ended by the administration: the sessions not taken are refunded to the student, and the teacher is released the share of the sessions attended and missed, less what was already released.",
+          "assessmentDropout": "The teacher’s side ended the enrollment before the rest was paid: the assessment fee goes back whole, and the teacher is owed nothing."
         },
         "total": "Refunded to the student in all",
         "held": "The teacher’s share the gateway still holds (refunded through the gateway)",
@@ -3567,7 +3573,7 @@
         "assessment_teacher_share_percent": "The teacher's share of a paid assessment's fee, for both tracks, copied to the programme when it starts; a change reaches new programmes only. Example: a fee of 500 EGP at 70% gives the teacher 350. A free assessment pays the teacher nothing.",
         "attendance_threshold_pct": "The share of the scheduled session time which, once both parties have been connected together for it, counts the session as done, even when one of them joined after the join window. Two who joined within the window and met count as done even when the session was shorter.",
         "attendance_wait_minutes": "The minutes a party who is alone stays after the join window ends to count as present when the other never joins. Whoever leaves earlier does not count as present. The time is shown to them in the session.",
-        "ban_restore_window_days": "The days the weekly times stay held after enrollments end by a ban or a revocation, so a restore finds them free.",
+        "ban_restore_window_days": "It does not hold the times of today's packages: a package ended by a ban or a revocation is not restored, and its time is freed at once. It still does two things: a banned teacher's identity document is not erased before these days pass, and the times of old enrollments stay held during them, so a restore finds them free.",
         "cancellation_requests_recent_days": "The recent period, in days, over which a user’s cancellation requests are counted on their record in the panel, as a sign of repetition.",
         "chat_page_size": "The number of messages in each page of a chat that is loaded.",
         "chat_retention_days": "The days a chat is kept after the enrollment ends and its dispute window closes, then it is deleted. It stays longer while a dispute or report is open.",
@@ -3582,7 +3588,7 @@
         "document_unreferenced_max_per_user": "The most unused uploaded documents one person may have. Beyond it a new upload is refused until earlier ones are used or deleted.",
         "document_unreferenced_purge_after_hours": "The hours after which an uploaded document that no request uses is deleted.",
         "early_join_lead_minutes": "How many minutes before the session's time both parties may enter it.",
-        "enrollment_restore_window_days": "The days a weekly time stays held after the administration ends an enrollment that can be restored, so nobody else books it and a restore finds it free.",
+        "enrollment_restore_window_days": "No effect on today's packages: a package that was ended is not restored, and its time is freed at once. It works on old enrollments only: the days their weekly time stays held after the administration ends them, so a restore finds it free.",
         "first_session_lead_hours": "The fewest hours between the payment’s confirmation and an enrollment’s first generated session.",
         "free_assessment_count_ijazah": "How many free assessments each student may take in one free offer of the ijazah track. 1 to 100.",
         "free_assessment_count_recitation": "How many free assessments each student may take in one free offer of the recitation track. 1 to 100.",
@@ -3642,7 +3648,7 @@
         "rate_limit_enrollment_restore": "Enrollment restores per administrator within the window. Anything over the limit is refused until the window passes.",
         "rate_limit_failed_one_time_code": "Failed one-time codes per e-mail address and purpose within the window, after which no new code is sent to that address until the window passes.",
         "rate_limit_free_offer_switch": "Turn-ons and turn-offs of a track’s free assessment offer per administrator within the window. Anything over the limit is refused until the window passes.",
-        "assessment_no_time_cancel_days": "Cairo days after the teacher postpones the assessment with no new time booked, after which the student may cancel it. A cancel opens the fee refund request on a paid assessment and returns the free chance on a free one. Once a new time is booked, this cancel is not allowed. 1 to 28.",
+        "assessment_no_time_cancel_days": "No effect now: every postponed assessment has its new time booked at once, so the student is never left without one. It was the Cairo days a student waited after a postponement with no new time before being allowed to cancel the assessment. 1 to 28, and it stays above the days for the new time after a postponement.",
         "renewal_pay_days": "The days a student has to pay a recitation package's renewal, counted from the moment the renewal opens. It opens at the end of the month's last regular session, or when the teacher turns the renewal switch on after it; the student has the full days either way, and the weekly time stays held for them meanwhile. Unpaid by then, the renewal closes, the time is released, and nothing is owed. Default: 5 days.",
         "new_bookings_enabled": "Lets students start a new booking: the paid and the free assessment session, and «Book again».\nWhen turned off: the booking buttons disappear from the app, and the server refuses any new booking. Running subscriptions, their sessions and their payments go on, and signing up and browsing teachers stay available.",
         "one_device_enabled": "Holds each account to one device at a time, for students and teachers.\nWhen turned on: whoever signs in on a new device is signed out of the one before, and that device says why. If the app is open on the device before, it is asked first: allowed, the new device goes in; refused, or with no answer in time, it is kept out. Nobody leaves a session they are in unless they allow it. Someone with a phone and a tablet moves between them by signing in each time.\nWhen turned off: one account works on several devices at once.\nKeep it off during Google Play's review, since its reviewers sign in to the same test account from more than one device.",
@@ -3968,7 +3974,7 @@
         "unit": "minutes"
       },
       "makeUpChoiceWindow": {
-        "hint": "After a session that was not consumed, the student chooses the make-up slot in this period, or a refund on the recitation track. If it passes without a reply the proposed slot is booked.",
+        "hint": "After a session that did not count, how long the student has to choose the make-up time. With no answer the proposed time is booked.",
         "label": "Make-up choice window",
         "unit": "days"
       },
@@ -5141,7 +5147,12 @@
           "no_source_rate": "There is no rate from the source to return to. Nothing changed.",
           "rate_far": "This rate is far from the one in force now, and it is not recorded yet. Check the two figures, then confirm if the new one is right."
         },
-        "byHandSince": "{days, plural, =0 {Set by hand today} one {Set by hand # day ago} other {Set by hand # days ago}}"
+        "byHandSince": "{days, plural, =0 {Set by hand today} one {Set by hand # day ago} other {Set by hand # days ago}}",
+        "waitingNow": {
+          "title": "{count, plural, one {# rate waits for your decision} other {# rates wait for your decision}}",
+          "line": "In use now: {now}. New: {next}. Difference: {percent}.",
+          "text": "The rate in use now stays until you accept the new one or refuse it."
+        }
       },
       "discounts": {
         "add": "Add a discount",

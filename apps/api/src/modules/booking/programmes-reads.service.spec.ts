@@ -1290,6 +1290,36 @@ describe('programme.get’s assessment fee as paid (Q-h2)', () => {
   });
 });
 
+describe('programme.get’s fee under review (006:T082, SRS DEC-199)', () => {
+  const asked: string[] = [];
+  const payments = paymentsOf({
+    feeReviewOf: async (_tx, enrollmentId) => {
+      asked.push(enrollmentId);
+      return 'open';
+    },
+  });
+  const closed = (assessmentKind: ProgrammeView['assessmentKind']) =>
+    readStoreOf({ viewOf: async () => ({ ...VIEW, state: 'closed', assessmentKind }) });
+
+  it('answers the student of a closed programme whose assessment was paid', async () => {
+    asked.length = 0;
+    expect((await read(STUDENT, { store: closed('paid'), payments })).feeReview).toBe('open');
+    expect(asked).toEqual([ENROLLMENT]);
+  });
+
+  it('asks nothing for the teacher, a free assessment or a running programme', async () => {
+    asked.length = 0;
+    for (const answer of [
+      await read(TEACHER, { store: closed('paid'), payments }),
+      await read(STUDENT, { store: closed('free'), payments }),
+      await read(STUDENT, { payments }),
+    ]) {
+      expect(answer).not.toHaveProperty('feeReview');
+    }
+    expect(asked).toEqual([]);
+  });
+});
+
 describe('programme.get’s assessment fields (B-FA lane x, Q-p3)', () => {
   const awaiting: ProgrammeView = {
     ...VIEW,
