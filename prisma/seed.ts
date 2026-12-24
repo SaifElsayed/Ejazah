@@ -146,7 +146,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): the Terms' assessment-fee line,
   // dated the merge day (was 2026-12-18).
   // 004:T109 and 006:T080: the attendance lines and the fee's, dated 2026-12-23.
-  ['terms_version', '2026-12-23'],
+  // 006:T082: the fee where the teacher does not go on (was 2026-12-23).
+  ['terms_version', '2026-12-24'],
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch (on) and
   // its daily cap; new keys, so a seeded database gains them too (ON CONFLICT DO NOTHING).
   ['terms_notice_days', 14],

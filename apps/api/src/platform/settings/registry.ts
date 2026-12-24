@@ -720,7 +720,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): the assessment fee's line, dated
     // the merge day; was 2026-12-18.
     // 004:T109 and 006:T080 (the owner, 2026-12-23): the attendance lines and the fee's; was 2026-12-19.
-    default: '2026-12-23',
+    // 006:T082 (the owner, 2026-12-24): the fee where the teacher does not go on; was 2026-12-23.
+    default: '2026-12-24',
   },
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements of 2026-12-13): a
   // raised `terms_version` takes effect this many days after its row's `updated_at`; before then

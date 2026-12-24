@@ -104,9 +104,10 @@ describe('the settings registry (T002, R-410)', () => {
   // 002:T229 (batch B): raised to 2026-12-18 with the Terms' new sections.
   // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): raised to 2026-12-19 with the
   // assessment fee's line (§7). 004:T109 and 006:T080: 2026-12-23, the attendance lines and the fee's.
-  it('plants the Terms version 2026-12-23 by default, in the registry and the seed', () => {
-    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12-23');
-    expect(seeded.get('terms_version')).toBe('2026-12-23');
+  // 006:T082: 2026-12-24, the fee where the teacher does not go on.
+  it('plants the Terms version 2026-12-24 by default, in the registry and the seed', () => {
+    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12-24');
+    expect(seeded.get('terms_version')).toBe('2026-12-24');
   });
 
   // R1 T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements): the days

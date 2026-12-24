@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApplication } from '../../../app.module.js';
 import { RateLimiter } from '../../guards/rate-limit.guard.js';
 import { createLogger } from '../../logging/logger.js';
+import { SETTINGS_REGISTRY } from '../../settings/registry.js';
 import { SettingError, type SettingsReader } from '../../settings/settings-reader.js';
 import { designAssets } from '../assets.js';
 import { PUBLIC_PAGE_CSP } from '../route.js';
@@ -346,6 +347,11 @@ describe('the English Terms follow the Arabic (R1 T208, Q9)', () => {
     expect(numbers(english)).toEqual(numbers(arabic));
     expect(english[0]).toBe(`p:Last updated: ${TERMS_PUBLISHED}`);
     expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
+  });
+
+  // 006:T082: the text was dated anew and the setting was not, so an acceptance named the text before.
+  it('is dated as the version a new database plants', () => {
+    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe(TERMS_PUBLISHED);
   });
 
   it('says none of the old contradicting sentences, and that the Arabic governs', async () => {
