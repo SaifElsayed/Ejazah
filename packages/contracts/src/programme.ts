@@ -441,9 +441,16 @@ export const programmeGetOutput = z.object({
   /**
    * 006:T080 (SRS DEC-186): whether the assessment's fee taken off this offer comes off the next package
    * the student books with this teacher on the track, should this one go unpaid (`offered`) or as it did
-   * (`offerLapsed`); the student's alone, absent elsewhere. Additive (R-API-9).
+   * (`offerLapsed`); 006:T083: and, while a package booked again awaits its offer, should the student
+   * cancel it; the student's alone, absent elsewhere. Additive (R-API-9).
    */
   feeCarries: z.boolean().optional(),
+  /**
+   * 006:T082 (SRS DEC-199): the programme closed with its assessment's fee to go back whole, the teacher
+   * not having gone on: the administration is reviewing it (`open`) or has decided (`settled`); the
+   * student's alone, absent on every other closing. Additive (R-API-9).
+   */
+  feeReview: z.enum(['open', 'settled']).exactOptional(),
   /**
    * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): the assessment's fee as paid, the processed
    * assessment order's gross (`_piasters`, `packages/money`), to both parties, so the offer and the
@@ -760,13 +767,16 @@ export const programmeRequestRefusal = z.enum([
  * assessment»): `assessment_not_settled` until session 1's outcome chain is consumed (`done` or
  * `student_no_show`). Additive. 006:T015 (PR #158 r2 Follow-up 1; B-P3's conflict check, Q-8 (a)):
  * `payment_processing` while a programme order of the enrollment is payable or paid and not yet
- * processed by the confirm step. Additive.
+ * processed by the confirm step. Additive. 006:T083 (SRS DEC-199): `offer_late` to a student who paid
+ * the assessment's fee, once the offer is late: a cancellation would keep the fee, the report
+ * (`programme.reportLateOffer`) gives it back. Additive.
  */
 export const programmeCancelRefusal = z.enum([
   'rest_paid',
   'closed',
   'assessment_not_settled',
   'payment_processing',
+  'offer_late',
 ]);
 
 /**

@@ -55,12 +55,13 @@ const SETTINGS: Record<string, unknown> = {
   minimum_connection_seconds: 60,
   early_join_lead_minutes: 2,
   dispute_window_hours: 72,
-  slot_hold_ttl_minutes: 10,
+  ruling_revision_hours: 24,
+  slot_hold_ttl_minutes: 15,
   slot_hold_grace_minutes: 5,
   checkout_confirmation_timeout_seconds: 15,
   idempotency_key_ttl_hours: 24,
   slot_release_buffer_weeks: 0,
-  reminder_offsets_minutes: [1440, 15],
+  reminder_offsets_minutes: [1440, 120, 15],
   // Phase 3 (T001): 30 on a new database (the owner's decision of 2026-11-05; was 0).
   chat_retention_days: 30,
   rate_limit_authentication: { limit: 10, window_seconds: 900 },
@@ -98,7 +99,8 @@ const SETTINGS: Record<string, unknown> = {
   // 002:T208 (SRS DEC-143): the Terms of 2026-12-12 on a new database.
   // 002:T247 (DC-A): the Terms' assessment-fee line (was 2026-12-18).
   // 004:T109 and 006:T080: the attendance lines and the fee's (was 2026-12-19).
-  terms_version: '2026-12-23',
+  // 006:T082: the fee where the teacher does not go on (was 2026-12-23).
+  terms_version: '2026-12-24',
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch and cap.
   terms_notice_days: 14,
   terms_notice_mail_enabled: 1,
@@ -152,7 +154,7 @@ const SETTINGS: Record<string, unknown> = {
   assessment_duration_minutes: 30,
   programme_offer_hours: 24,
   programme_offer_limit_hours: 0,
-  programme_offer_quiet_days: 7,
+  programme_offer_quiet_days: 3,
   // 006:T035 (B-FA lane k, rule d; FR-765): 72, was 48.
   programme_pay_rest_hours: 72,
   programme_stop_request_days: 7,
@@ -161,7 +163,7 @@ const SETTINGS: Record<string, unknown> = {
   // 006:T014 (SRS DEC-113, research R-515 as amended): the unanswered asks before the item.
   programme_charge_inquiry_tries: 6,
   // 006:T019 (SRS DEC-114, B-P4's conflict check Q-5 (b)): the reminder's hours before `payBy`.
-  programme_pay_reminder_hours: 12,
+  programme_pay_reminder_hours: 24,
   // 006:T024 (B-FA; SRS §3.14, DEC-115 to DEC-118): the fourteen keys of the conflict check's §2.5.
   recitation_programme_enabled: 1,
   recitation_assessment_price_usd_cents: 0,
@@ -220,7 +222,7 @@ const SETTINGS: Record<string, unknown> = {
   instalment_fee_factor_egypt: 3,
   instalment_fee_factor_abroad: 5,
   exchange_rate_stale_hours: 48,
-  exchange_rate_jump_percent: 20,
+  exchange_rate_jump_percent: 10,
   rate_limit_pricing_action: { limit: 10, window_seconds: 60 },
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
@@ -232,7 +234,7 @@ const SETTINGS: Record<string, unknown> = {
   cancellation_requests_recent_days: 30,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
-  repeated_absence_flag_count: 5,
+  repeated_absence_flag_count: 2,
   // T069 (SRS DEC-66): 14 on a new database (was 7); an existing one moves by the migration's step.
   enrollment_restore_window_days: 14,
   rate_limit_absence_complaint: { limit: 5, window_seconds: 3600 },
@@ -281,6 +283,7 @@ const SETTINGS: Record<string, unknown> = {
   min_app_build: 0,
   // 004:T090 (R3; SRS §3.14, DEC-132): the move request's three numbers and its switch, on.
   move_request_notice_hours: 12,
+  move_request_answer_hours: 6,
   move_request_earliest_lead_hours: 24,
   move_requests_per_week: 1,
   move_request_enabled: 1,
@@ -548,6 +551,7 @@ describe('the seed (T074)', () => {
     // 006:T054: + the instalment fee's three, the exchange rates' two and rate_limit_pricing_action
     // (169 + 6); the two assessment fees now in US cents. 006:T079: + programme_offer_limit_hours and
     // programme_offer_quiet_days (176 + 2). 005:T052: + session_waiting_push_minutes (184 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '185', admins: '1' }]);
+    // 004:T113, T114: + ruling_revision_hours and move_request_answer_hours (185 + 2).
+    expect(counts).toEqual([{ subjects: '5', settings: '187', admins: '1' }]);
   });
 });

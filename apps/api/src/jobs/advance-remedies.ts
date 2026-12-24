@@ -20,6 +20,7 @@ import {
   createRemedyOffer,
   createRemedyWindows,
   type EnrollmentSide,
+  type MakeupNotices,
   type RemedyAdvance,
   type RemedyAdvanceStore,
   type RemedyOfferStore,
@@ -49,6 +50,8 @@ export interface AdvanceRemediesDependencies {
   readonly log: Pick<Logger, 'info' | 'warn' | 'error'>;
   /** Error tracking; `reportError` unless a spec sets one. */
   readonly report?: (error: Error) => void;
+  /** 004:T111 (SRS DEC-194): the notifications' writer, told of each offer and each booking. */
+  readonly notices?: MakeupNotices;
   /** The offer's and the sweep's stores; the module's unless a spec narrows them. */
   readonly offerStore?: RemedyOfferStore;
   readonly store?: RemedyAdvanceStore;
@@ -61,16 +64,19 @@ function advanceOver({
   completion,
   log,
   report,
+  notices,
   offerStore,
   store,
 }: AdvanceRemediesDependencies): RemedyAdvance {
   const transactions = transactionsOver(database);
+  const told = notices === undefined ? {} : { notices };
   return createRemedyAdvance({
     transactions,
     offer: createRemedyOffer({
       enrollments,
       settings,
       log,
+      ...told,
       ...(offerStore === undefined ? {} : { store: offerStore }),
     }),
     // T032: the windows' ends, over the same transactions, side, log and error tracking.
@@ -80,6 +86,7 @@ function advanceOver({
       log,
       // 003:T130: the make-up times' settings and the deadline's proposal.
       settings,
+      ...told,
       ...(report === undefined ? {} : { report }),
     }),
     completion,

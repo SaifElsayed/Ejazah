@@ -14,6 +14,9 @@
 // - `delete` soft-deletes at the database's clock. It is refused `CONFLICT` `makeup_time_booked`
 //   while a `scheduled` make-up names the time (sessions' answer through the `MakeupTimeBookings`
 //   port), and `CONFLICT` `makeup_times_minimum` when fewer than `makeup_times_minimum` would stay.
+//   003:T156 (SRS DEC-195): and `CONFLICT` `makeup_times_for_weekly` when an open weekly time that has
+//   the minimum of make-up times as long as itself would keep fewer; one that has fewer already
+//   blocks nothing.
 //   Another teacher's time, a deleted one or none is `NOT_FOUND`, before any time's row is locked.
 // - `list` answers the kept times with the local date of each one's earliest booked make-up, the
 //   minimum and `published` (the slots' question, FR-315). It carries no busy reason and nothing of
@@ -51,6 +54,7 @@ import type { CatalogUse } from './catalog-use.port.js';
 import type { MakeupTimeBookings } from './makeup-times.port.js';
 import {
   closedTimeInUse,
+  longEnough,
   OVERLAPS_TIME_IN_USE,
   overlapsWeekly,
   reachesOf,
@@ -316,6 +320,17 @@ export class MakeupTimesService implements TeacherMakeupTimes {
       const minimum = await this.#settings.read('makeup_times_minimum', makeupTimesMinimum);
       if (kept.length - 1 < minimum) {
         throw refusal(log, ids, 'CONFLICT', 'makeup_times_minimum');
+      }
+      // T156: the weekly times read under the key, which every slot's write takes first.
+      const staying = kept.filter(({ id }) => id !== makeupTimeId);
+      const weekly = await this.#store.activeSlotsOf(tx, teacherUserId);
+      const losing = weekly.find(
+        ({ durationMinutes }) =>
+          longEnough(kept, durationMinutes) >= minimum &&
+          longEnough(staying, durationMinutes) < minimum,
+      );
+      if (losing !== undefined) {
+        throw refusal(log, { ...ids, slotId: losing.id }, 'CONFLICT', 'makeup_times_for_weekly');
       }
       const at = await this.#store.clock(tx);
       if (!(await this.#store.softDeleteMakeupTime(tx, makeupTimeId, at))) {

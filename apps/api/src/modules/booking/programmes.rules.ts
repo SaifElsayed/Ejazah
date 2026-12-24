@@ -15,7 +15,7 @@
 // start, the instant after which none is accepted (`offerClosesOf`, the column `offer_closes_at`).
 //
 // THE `no_offer` ITEM (FR-706a as amended; N-2, N-10). It opens by itself `programme_offer_quiet_days`
-// (7) after the same start with no offer, or once the offer's time has closed where that is earlier; an
+// (3) after the same start with no offer, or once the offer's time has closed where that is earlier; an
 // assessment that ended with nothing to offer on (N-2) keeps the deadline itself, since only an
 // administrator can act on it. After that instant, never at it; none while one is open (the student's
 // report opens it sooner), and «once per instant»: none when an item of the kind was created at or
@@ -30,15 +30,24 @@
 // or a close ends it); in live mode with the teacher's payout account unverified at that instant,
 // the item once per deadline, in place of the lapse, and never a lapse; otherwise the lapse,
 // `offer_lapsed`.
+//
+// A SUSPENSION STOPS THE TIME TO PAY (006:T081; SRS DEC-198). Paying is refused while a suspension case
+// of either party is open, so once the last one closes with the enrollment going on `pay_by_at` moves by
+// as long as it was shut (`payByAfterSuspension`): the unbroken time some case stood open up to now, not
+// before the offer was sent, nor before an administrator's extension, which counts from its decision.
 import { RECITATION_SESSIONS_PER_WEEKLY_TIME } from '@ijazah/contracts';
 import {
   addDays,
   addHours,
   addMinutes,
+  addSeconds,
   calendarWeeksAfter,
+  clip,
   type DayOfWeek,
   localDateIn,
+  measureSeconds,
   resolveOccurrences,
+  union,
   unixSeconds,
 } from '@ijazah/time';
 import { calendarDaysBefore } from '@ijazah/time/calendar';
@@ -102,7 +111,7 @@ export interface OfferTiming {
   readonly offerHours: number;
   /** `programme_offer_limit_hours` (0: the time is open): after them none is accepted. */
   readonly limitHours: number;
-  /** `programme_offer_quiet_days` (7): with no offer and no report, the item opens by itself. */
+  /** `programme_offer_quiet_days` (3): with no offer and no report, the item opens by itself. */
   readonly quietDays: number;
 }
 
@@ -183,6 +192,36 @@ export interface PayWindowFacts {
   readonly lastItemAt: Date | null;
   /** Payments' «unverified in live mode» at `now` (FR-706b). */
   readonly unverifiedInLiveMode: boolean;
+}
+
+/** 006:T081: an `offered` programme's time to pay as a suspension's close reads it. */
+export interface SuspendedPayWindow {
+  readonly payByAt: Date;
+  readonly offeredAt: Date;
+  /** The latest `extended` `pay_blocked` item's decision instant; null for none. */
+  readonly extendedAt: Date | null;
+}
+
+/**
+ * 006:T081 (this file's head, A SUSPENSION STOPS THE TIME TO PAY): the deadline after the close at
+ * `at`; null when it does not move: a case still open, or no time shut since the offer. `spans` are
+ * the enrollment's suspension cases, the one just closed among them.
+ */
+export function payByAfterSuspension(
+  { payByAt, offeredAt, extendedAt }: SuspendedPayWindow,
+  spans: readonly { readonly openedAt: Date; readonly closedAt: Date | null }[],
+  at: Date,
+): Date | null {
+  const closed: { startsAt: Date; endsAt: Date }[] = [];
+  for (const { openedAt, closedAt } of spans) {
+    if (closedAt === null) return null;
+    closed.push({ startsAt: openedAt, endsAt: closedAt });
+  }
+  const last = union(closed).at(-1);
+  const from = extendedAt !== null && extendedAt > offeredAt ? extendedAt : offeredAt;
+  if (last === undefined || from >= at) return null;
+  const seconds = measureSeconds(clip([last], { startsAt: from, endsAt: at }));
+  return seconds === 0 ? null : new Date(addSeconds(payByAt, seconds));
 }
 
 /** What an `offered` programme's step does. */

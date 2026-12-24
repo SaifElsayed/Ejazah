@@ -52,7 +52,10 @@ const STUDENT: NotificationTargets = {
   enrollment: '/(student)/enrollments/[id]',
   failedPayment: '/(student)/checkout/failed',
 };
-const TEACHER: NotificationTargets = { session: '/(teacher)/sessions/[id]' };
+const TEACHER: NotificationTargets = {
+  session: '/(teacher)/sessions/[id]',
+  timeRequest: '/(teacher)/students/[enrollmentId]',
+};
 
 const idOf = (n: number) => `0193a6f0-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const item = (n: number, over: Partial<NotificationItem> = {}): NotificationItem => ({
@@ -293,6 +296,40 @@ describe('the page (005:T029)', () => {
       });
     },
   );
+
+  // 005:T054 (SRS DEC-201): a weekly-time request opens the enrollment it is about, for the role that
+  // answers it; an opened renewal its new enrollment. Both name the enrollment only.
+  it.each([
+    ['student', 'time_request_received', '/(student)/enrollments/[id]', { id: ENROLLMENT }],
+    [
+      'teacher',
+      'time_request_received',
+      '/(teacher)/students/[enrollmentId]',
+      { enrollmentId: ENROLLMENT },
+    ],
+    ['student', 'renewal_opened', '/(student)/enrollments/[id]', { id: ENROLLMENT }],
+  ] as const)('a %s’s %s says its words in both languages and opens its page', async (...given) => {
+    const [viewer, kind, pathname, params] = given;
+    const { sessionId: _none, ...named } = item(1, { kind });
+    lists(pageOf([named]));
+    await inBothDirections(
+      () => centre(viewer),
+      async (_rendered, direction) => {
+        const locale = direction === 'rtl' ? 'ar' : 'en';
+        expect(
+          await screen.findByText(translate(locale, `notifications.push.${kind}.title`)),
+        ).toBeTruthy();
+        expect(screen.getByText(translate(locale, `notifications.push.${kind}.body`))).toBeTruthy();
+      },
+    );
+    await cleanup();
+    queries.clear();
+    lists(pageOf([named]));
+    await renderIn('rtl', centre(viewer));
+    await fireEvent.press(await screen.findByText(ar(`notifications.push.${kind}.title`)));
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith({ pathname, params });
+  });
 
   it('a teacher’s reminder and requests open the teacher’s session', async () => {
     lists(pageOf([item(1, { kind: 'cancellation_requested' })]));

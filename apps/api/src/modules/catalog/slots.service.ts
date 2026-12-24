@@ -31,8 +31,9 @@
 // 003:T129 (SRS DEC-111, FR-PROFILE-4 as amended; Q-7 (a), Q-11 (a)): the make-up times.
 // - `create` reads `makeup_times_minimum` and the teacher's kept make-up times under the account's
 //   lock and the key, and refuses `CONFLICT` `makeup_times_required` while fewer are kept, before
-//   anything is written. Existing slots, packages and discovery are untouched: no other path reads
-//   the minimum.
+//   anything is written. 003:T156 (SRS DEC-195): the ones counted are at least as long as the new
+//   time (`longEnough`), a make-up being its session's length; `update` asks the same of a slot it
+//   opens again or makes longer. Slots that stand open, packages and discovery are untouched.
 // - A create, a move or a reactivation sharing a minute of the week with a kept make-up time is
 //   refused `SLOT_OVERLAP`, as one onto a slot is (`overlapsWeekly`, which `makeup-times.service.ts`
 //   reads too, so the two tables are checked one way). Every make-up time's write takes the same key
@@ -329,6 +330,17 @@ function slotOf(
   };
 }
 
+/**
+ * 003:T156 (SRS DEC-195): how many of the kept make-up times are at least `minutes` long, so a session
+ * of a weekly time that long is made up on them.
+ */
+export function longEnough(
+  times: readonly { readonly durationMinutes: number }[],
+  minutes: number,
+): number {
+  return times.filter(({ durationMinutes }) => durationMinutes >= minutes).length;
+}
+
 export class SlotsService implements TeacherSlots {
   readonly #store: SlotsStore;
   readonly #use: CatalogUse;
@@ -389,7 +401,8 @@ export class SlotsService implements TeacherSlots {
 
   /**
    * `teacher.slots.create`: keyed, so a retry answers the first slot (FR-106); refused while the
-   * teacher keeps fewer make-up times than `makeup_times_minimum` (003:T129, Q-7 (a)).
+   * teacher keeps fewer make-up times than `makeup_times_minimum` (003:T129, Q-7 (a)), each at least
+   * as long as the new time (T156).
    */
   create(teacherUserId: string, input: SlotsCreateInput, log: Logger): Promise<TeacherSlot> {
     const { idempotencyKey, ...slot } = input;
@@ -399,11 +412,12 @@ export class SlotsService implements TeacherSlots {
         await this.#store.lockAccount(tx, teacherUserId);
         await this.#store.lockTeacherSlots(tx, teacherUserId);
         const timezone = await this.#zoneOf(tx, teacherUserId);
-        const minimum = await this.#settings.read('makeup_times_minimum', makeupTimesMinimum);
-        const makeupTimes = await this.#store.keptMakeupTimesOf(tx, teacherUserId);
-        if (makeupTimes.length < minimum) {
-          throw refusal(log, { teacherUserId }, 'CONFLICT', 'makeup_times_required');
-        }
+        const makeupTimes = await this.#requiredMakeupTimes(
+          tx,
+          { teacherUserId },
+          slot.durationMinutes,
+          log,
+        );
         const candidate: Candidate = {
           id: null,
           createdAt: null,
@@ -464,12 +478,41 @@ export class SlotsService implements TeacherSlots {
       if (moves && (await this.#use.slotInUse(tx, slotId))) throw new DomainError('SLOT_IN_USE');
       const next = { ...slot, ...change };
       if (next.isActive && (moves || !slot.isActive)) {
-        await this.#refuseOverlap(tx, teacherUserId, next, log);
+        // T156: opened again or made longer, it needs its make-up times as a new one does; an open one
+        // that only moves, or gets shorter, asks nothing new.
+        const makeupTimes =
+          !slot.isActive || next.durationMinutes > slot.durationMinutes
+            ? await this.#requiredMakeupTimes(
+                tx,
+                { teacherUserId, slotId },
+                next.durationMinutes,
+                log,
+              )
+            : undefined;
+        await this.#refuseOverlap(tx, teacherUserId, next, log, makeupTimes);
       }
       const row =
         Object.keys(change).length === 0 ? slot : await this.#store.updateSlot(tx, slotId, change);
       return slotOf(row, await this.#stateOf(tx, row));
     });
+  }
+
+  /**
+   * The teacher's kept make-up times, read under the caller's locks; refused where fewer than
+   * `makeup_times_minimum` are at least `minutes` long (003:T129, T156).
+   */
+  async #requiredMakeupTimes(
+    tx: Transaction,
+    ids: { readonly teacherUserId: string; readonly slotId?: string },
+    minutes: number,
+    log: Logger,
+  ): Promise<readonly MakeupTimeRow[]> {
+    const minimum = await this.#settings.read('makeup_times_minimum', makeupTimesMinimum);
+    const makeupTimes = await this.#store.keptMakeupTimesOf(tx, ids.teacherUserId);
+    if (longEnough(makeupTimes, minutes) < minimum) {
+      throw refusal(log, ids, 'CONFLICT', 'makeup_times_required');
+    }
+    return makeupTimes;
   }
 
   async #zoneOf(tx: Transaction, teacherUserId: string): Promise<string> {

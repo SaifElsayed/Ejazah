@@ -11,6 +11,7 @@
 // 006:T007: the offer (its own section below).
 import type { ProgrammeNotesUpdateInput, ProgrammeOfferInput } from '@ijazah/contracts';
 import { piasters, programmeOfferAmounts, toPlainNumber } from '@ijazah/money';
+import { addHours, addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -1927,13 +1928,19 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
   });
 
   describe('programme.cancel', () => {
-    function cancelWorld(now: Date) {
+    function cancelWorld(
+      now: Date,
+      of: Partial<ProgrammeFacts> = {},
+      extendedAt: Date | null = null,
+      outcomeOf: ProgrammeCancelStore['assessmentOutcome'] = heldOutcomeAt(now),
+    ) {
       const ended: string[] = [];
       const cancelStore: ProgrammeCancelStore = {
-        programmeFactsOf: async () => AWAITING,
+        programmeFactsOf: async () => ({ ...AWAITING, ...of }),
+        lastExtendedAt: async () => extendedAt,
         lockProgramme: async () => undefined,
         lockEnrollment: async () => undefined,
-        assessmentOutcome: heldOutcomeAt(now),
+        assessmentOutcome: outcomeOf,
       };
       const services = createProgrammeServices({
         idempotency: {
@@ -1942,7 +1949,13 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
         settings: {
           read: async (key: string, schema: { parse(value: unknown): unknown }) =>
             schema.parse(
-              { assessment_not_held_answer_hours: 48, first_session_lead_hours: 12 }[key as string],
+              {
+                assessment_not_held_answer_hours: 48,
+                first_session_lead_hours: 12,
+                programme_offer_hours: 24,
+                programme_offer_limit_hours: 0,
+                programme_offer_quiet_days: 3,
+              }[key as string],
             ),
         } as unknown as ProgrammeServiceDependencies['settings'],
         amounts: programmeOfferAmounts,
@@ -1974,9 +1987,33 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
     });
 
     it('ends the programme offer_declined from 48 h on', async () => {
-      const { cancel, ended } = cancelWorld(CLAIM_LAPSED_AT);
+      // 006:T083: a free one, whose late offer is no bar.
+      const { cancel, ended } = cancelWorld(CLAIM_LAPSED_AT, { assessmentKind: 'free' });
       await expect(cancel()).resolves.toEqual({ ok: true });
       expect(ended).toEqual([`cancelled ${ENROLLMENT} offer_declined`]);
+    });
+
+    // 006:T083 (SRS DEC-199, B-C5): the assessment ended Monday, the offer due 24 hours later.
+    const DUE = new Date(addHours(MONDAY_END, 24));
+    const LATE = new Date(addSeconds(DUE, 1));
+    const world = (now: Date, of: Partial<ProgrammeFacts> = {}, extendedAt: Date | null = null) =>
+      cancelWorld(now, of, extendedAt, async () => delivered(MONDAY_END));
+
+    it('refuses offer_late to one who paid the fee, from the first instant the report is open', async () => {
+      const { cancel, ended } = world(LATE);
+      expect(await causeOf(cancel())).toBe('offer_late');
+      expect(ended).toEqual([]);
+      await expect(world(DUE).cancel()).resolves.toEqual({ ok: true });
+    });
+
+    it('counts the due instant from an administrator’s extension', async () => {
+      const extended = world(LATE, {}, DUE);
+      await expect(extended.cancel()).resolves.toEqual({ ok: true });
+    });
+
+    it('leaves an offer sent to be declined, whatever the hour', async () => {
+      const sent = world(LATE, { state: 'offered' });
+      await expect(sent.cancel()).resolves.toEqual({ ok: true });
     });
   });
 

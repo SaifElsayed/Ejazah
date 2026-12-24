@@ -325,6 +325,7 @@ yet frozen (the owner's decision of 2026-11-05 on the third analysis, F1).
 | any open (`frozen` included) | `refund_case` | an administrator's termination on a complaint, a teacher's end, a student's ban, or a suspended student's fault confirmed |
 | any open (`frozen` included) | `refund_case` (`kind` unchanged) | an administrator's hand-off to the student's manual case, `cases.openManual` with `remedyId`: a pending counter withdrawn, both reserved times released, one `remedy_handed_to_case` row (the owner's decision of 2026-11-05; R-326) |
 | `refund_case` (kind `makeup`, its `case_id` the closing's case) | `awaiting_choice` · `proposed` | an administrator's restore of the enrollment: a new offer, as a frozen remedy's at reinstatement, `case_id` and `decided_at` cleared (FR-455, R-322, ADR 0023) |
+| `refund_case` (its case open, `no_free_makeup_time` or `makeup_refused`) | `lapsed` | a ruling, its revision, a correction or a review that leaves nothing owed: `case_id` cleared, one `remedy_lapsed_by_ruling` row, the case dismissed where no other remedy is in it (004:T113, 2026-12-24, SRS DEC-196) |
 | any open (`frozen` included) | `lapsed` | the student's deletion: nothing owed, no case; a remedy already `refund_case` keeps its case (C2) |
 
 ### Cancellation request

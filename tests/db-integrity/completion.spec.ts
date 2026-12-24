@@ -41,6 +41,7 @@ import {
   type Db,
   enrollmentValues,
   insertRow,
+  makeAdmin,
   makeOffer,
   makeUser,
 } from './harness';
@@ -54,6 +55,8 @@ let database: Database;
 const SETTINGS: Readonly<Record<string, number>> = {
   slot_release_buffer_weeks: BUFFER_WEEKS,
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   first_session_lead_hours: 24,
 };
 const settings: SettingsReader = {
@@ -251,6 +254,40 @@ async function check(enrollment: string, expected: boolean): Promise<void> {
 }
 
 describe('completeIfDue over the real tables (T015, FR-449, R-309)', () => {
+  // 004:T113 (SRS DEC-196): the last session ruled long after its window waits for the correction's end.
+  it.each([
+    ['its dispute’s ruling', true, 23, false],
+    ['its dispute’s ruling', true, 25, true],
+    ['an administrator’s settlement', false, 23, false],
+    ['an administrator’s settlement', false, 25, true],
+  ])('after %s (a dispute: %s), %s hours ago: %s', async (_name, disputed, hoursAgo, expected) => {
+    const enrollment = await delivered(await makeOffer(db));
+    const adminId = await makeAdmin(db);
+    const at = addHours(new Date(), -hoursAgo);
+    // A revision since moves the settlement and never the ruling's own instant.
+    const settledAt = disputed ? new Date().toISOString() : at;
+    const { rows } = await db.query<{ id: string; student_user_id: string }>(
+      `UPDATE sessions SET settled_by_admin_id = $2, admin_settled_at = $3
+        WHERE enrollment_id = $1 AND sequence_number = 2 RETURNING id, student_user_id`,
+      [enrollment, adminId, settledAt],
+    );
+    if (disputed) {
+      await insertRow(db, 'disputes', {
+        enrollment_id: enrollment,
+        session_id: rows[0]?.id,
+        kind: 'session_dispute',
+        raised_by_user_id: rows[0]?.student_user_id,
+        reason: 'Probe',
+        status: 'resolved',
+        resolution: 'upheld',
+        resolution_notes: 'Probe',
+        resolved_by_admin_id: adminId,
+        resolved_at: at,
+      });
+    }
+    await check(enrollment, expected);
+  });
+
   it('completes once the last window has closed, with its one enrollment_events row, and the slot is released only after the buffer', async () => {
     const offer = await makeOffer(db);
     const enrollment = await delivered(offer);

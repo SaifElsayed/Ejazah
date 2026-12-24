@@ -92,6 +92,8 @@ const NO_PUSH = { record: async () => undefined };
 
 const SETTINGS: Readonly<Record<string, number>> = {
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   first_session_lead_hours: 24,
@@ -289,7 +291,12 @@ async function confirmedWorld(): Promise<World> {
       { userId: made.teacherId, role: 'teacher', status: 'active' },
     ],
   });
-  await confirmEnrollment({ database, settings: worldSettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: worldSettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId: await order(made.enrollmentId),
   });
   return made;

@@ -181,6 +181,23 @@ export function awaitingLineOf(
   return assessment.missed ? 'missed' : 'held';
 }
 
+/**
+ * 006:T083 (SRS DEC-199): whether the student may cancel while awaiting the offer: the assessment is
+ * over (the server serves the report's instant) and nothing was paid for this request: it was free, or
+ * there was none. One who paid the fee reports the late offer, which gives it back.
+ */
+export function awaitingCancelOpen({
+  state,
+  offerReport,
+  assessmentKind,
+}: Pick<ProgrammeGetOutput, 'state' | 'offerReport' | 'assessmentKind'>): boolean {
+  return (
+    state === 'awaiting_offer' &&
+    offerReport !== undefined &&
+    (assessmentKind === 'free' || assessmentKind === 'none')
+  );
+}
+
 export function programmePageOf(programme: ProgrammeGetOutput): ProgrammePage | null {
   if (programme.offerLapsed !== undefined && programme.payBy !== null) return 'lapsed';
   if (programme.state === 'offered' && programme.offer !== null) return 'offer';

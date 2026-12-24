@@ -33,9 +33,10 @@
 // 19) and is never evaluated; one `session_events` row `postponed` per session at the clock read
 // under the locks; each session's make-up offered (FR-POSTPONE-2). Keyed by the kernel's
 // idempotency (`sessions.postpone`), so a retry with the same key answers the first outcome and
-// writes nothing. No push (`NotificationWriter` takes DEC-70's and DEC-71's seven kinds only): the
-// other party is told on the live channel, `session` for each session and `enrollment` once, inside
-// the keyed effect, so a replay tells nothing (FR-POSTPONE-5).
+// writes nothing. 004:T111 (SRS DEC-194): an assessment's tells the other party with a push too,
+// `session_time_changed` naming the session moved, on this transaction; its make-up is booked, so no
+// push asks to choose it. The other party is told on the live channel, `session` for each session and
+// `enrollment` once, inside the keyed effect, so a replay tells nothing (FR-POSTPONE-5).
 //
 // THE LOG (FR-POSTPONE-5; the owner's rule). Every refusal writes one info line with the enrollment,
 // the caller, the code and the reason code; a postponement one line with its id, the enrollment, the
@@ -97,7 +98,7 @@ import {
 } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import type { LivePublisher } from '../../platform/live/live-publisher.js';
+import { type LivePublisher, onList } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
@@ -114,6 +115,7 @@ import {
   type MoveBookingStore,
   moveBookingStore,
 } from './makeup-booking.service.js';
+import { type MakeupNotices, tell } from './makeup-notices.js';
 import {
   ASSESSMENT_RESCHEDULE_SETTING,
   assessmentWindowOf,
@@ -297,6 +299,8 @@ export interface PostponementDependencies {
   readonly pickStore?: PostponementPickStore;
   /** 002:T247: the make-up booked on the named time (`bookMoveOn`'s writes); faked in a spec. */
   readonly moveBooking?: MoveBookingStore;
+  /** 004:T111: the notifications' writer; absent, an assessment's postponement pushes nothing. */
+  readonly notices?: MakeupNotices;
 }
 
 /** Why a postponement was refused, as its one log line names it. */
@@ -385,6 +389,7 @@ export function createPostponement({
   occurrences,
   pickStore = postponementPickStore,
   moveBooking = moveBookingStore,
+  notices,
 }: PostponementDependencies): Postponement {
   function occurrencesOrFail(): MoveOccurrences {
     if (occurrences === undefined) {
@@ -451,199 +456,207 @@ export function createPostponement({
 
       const output = await idempotency.run(
         { scope: SCOPE, key: idempotencyKey, actorId: userId, input: asked },
-        async (tx) => {
-          const seen = await enrollments.enrollmentFor(tx, asked.enrollmentId);
-          if (seen === null || (seen.studentUserId !== userId && seen.teacherUserId !== userId)) {
-            throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
-          }
-          const parties = [seen.studentUserId, seen.teacherUserId].sort();
-          await store.lockAccounts(tx, parties);
-          await store.lockTeacherSlots(tx, seen.teacherUserId);
-          if (named !== null) {
-            // 002:T247 (this file's head, THE NAMED TIME): `bookOnTime`'s order, the enrollment's
-            // weekly slots (read again under the key, which every slot's write takes first), then the
-            // teacher's kept make-up times, both before the enrollment.
-            const slotted = await enrollments.enrollmentFor(tx, seen.id);
-            if (slotted === null) throw new Error('postponement: a seen enrollment vanished');
-            await pickStore.lockSlots(tx, [...new Set(weeklySlotIdsOf(slotted))].sort());
-            const kept = await pickStore.keptMakeupTimesOf(tx, seen.teacherUserId);
-            await pickStore.lockMakeupTimes(tx, kept.map(({ id }) => id).sort());
-          }
-          await enrollments.lockEnrollments(tx, [seen.id]);
-
-          // Under the locks: the enrollment, both accounts, the clock and the interval.
-          const terms = await enrollments.enrollmentFor(tx, seen.id);
-          // An enrollment is never deleted; its parties never change (ERD `enrollments`).
-          if (terms === null) throw new Error('postponement: a locked enrollment vanished');
-          const standings = await store.partiesOf(tx, parties);
-          const counterpartyId =
-            terms.studentUserId === userId ? terms.teacherUserId : terms.studentUserId;
-          const own = standings.get(userId);
-          const counterparty = standings.get(counterpartyId);
-          if (own === undefined) throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
-          if (counterparty !== undefined && counterparty.gender !== own.gender) {
-            throw refusal(log, ids, 'NOT_FOUND', 'gender_differs');
-          }
-          if (own.accountStatus !== 'active' || counterparty?.accountStatus !== 'active') {
-            throw refusal(log, ids, 'ACCOUNT_RESTRICTED', 'party_not_active');
-          }
-          if (terms.status !== 'confirmed') throw conflict(log, ids, 'enrollment_not_confirmed');
-          const at = await clock(tx);
-          // 006:T029: the programme's assessment, read under the programme's lock.
-          const assessment =
-            assessments === undefined ? null : await assessments.assessmentOf(tx, terms.id);
-          const party: AssessmentParty = terms.studentUserId === userId ? 'student' : 'teacher';
-          const onAssessment = assessment?.state === 'awaiting_offer';
-          // 003:T138: the switch, read under the locks, so a request racing a turn-off commits whole
-          // or is refused with nothing written; the assessment's own postponement is not its.
-          if (!onAssessment && !(await postponementOn(settings))) {
-            throw conflict(log, ids, 'feature_off');
-          }
-          if (onAssessment) {
-            const before =
-              party === 'student' ? assessment.studentPostponedAt : assessment.teacherPostponedAt;
-            if (before !== null) throw conflict(log, ids, 'assessment_postponed_once');
-          } else {
-            const last = await store.lastPostponementAt(tx, terms.id, userId);
-            if (!intervalPassed(last, at, intervalWeeks)) {
-              throw conflict(log, ids, 'interval_not_passed');
+        (tx) =>
+          onList(tx, live, async () => {
+            const seen = await enrollments.enrollmentFor(tx, asked.enrollmentId);
+            if (seen === null || (seen.studentUserId !== userId && seen.teacherUserId !== userId)) {
+              throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
             }
-          }
-          // 002:T247: a time is the assessment's alone.
-          if (named !== null && !onAssessment) {
-            throw refusal(log, ids, 'VALIDATION_FAILED', 'time_not_allowed', {
-              details: [{ path: 'makeupTimeId', code: 'not_allowed' }],
-            });
-          }
-          // 002:T247 (F2): and the assessment is never postponed without one.
-          if (named === null && onAssessment) {
-            throw refusal(log, ids, 'VALIDATION_FAILED', 'time_required', {
-              details: [{ path: 'makeupTimeId', code: 'required' }],
-            });
-          }
-
-          // The week's sessions, locked, then read again under their locks.
-          const week = postponementWeek(at, noticeHours);
-          const candidates = await store.weekSessionsOf(tx, terms.id, week);
-          const candidateIds = candidates.map(({ id }) => id);
-          if (candidateIds.length > 0) {
-            await store.lockSessions(tx, candidateIds);
-            for (const id of candidateIds) await store.lockRemediesOf(tx, id);
-          }
-          const movedRows =
-            candidateIds.length === 0
-              ? []
-              : await store.weekSessionsOf(tx, terms.id, week, candidateIds);
-          const moved = movedRows.map(({ id }) => id);
-          if (moved.length === 0) throw conflict(log, ids, 'no_session_in_week');
-
-          // 002:T247: the named time read free under the locks, before anything is written. The
-          // assessment's week holds one session (session 1 or its make-up, never two at once).
-          let chosen: MakeupOccurrence | undefined;
-          if (named !== null) {
-            const [session] = movedRows;
-            if (session === undefined || moved.length > 1) {
-              throw new Error("postponement: an assessment's week holds other than one session");
+            const parties = [seen.studentUserId, seen.teacherUserId].sort();
+            await store.lockAccounts(tx, parties);
+            await store.lockTeacherSlots(tx, seen.teacherUserId);
+            if (named !== null) {
+              // 002:T247 (this file's head, THE NAMED TIME): `bookOnTime`'s order, the enrollment's
+              // weekly slots (read again under the key, which every slot's write takes first), then the
+              // teacher's kept make-up times, both before the enrollment.
+              const slotted = await enrollments.enrollmentFor(tx, seen.id);
+              if (slotted === null) throw new Error('postponement: a seen enrollment vanished');
+              await pickStore.lockSlots(tx, [...new Set(weeklySlotIdsOf(slotted))].sort());
+              const kept = await pickStore.keptMakeupTimesOf(tx, seen.teacherUserId);
+              await pickStore.lockMakeupTimes(tx, kept.map(({ id }) => id).sort());
             }
-            const free = await freeTimesOf(
-              tx,
-              {
-                sessionId: session.id,
-                enrollmentId: terms.id,
-                studentUserId: terms.studentUserId,
-                teacherUserId: terms.teacherUserId,
-                lengthMinutes: terms.durationMinutes,
-              },
-              session.startsAt,
-              at,
-            );
-            chosen = free.find(
-              ({ makeupTimeId, localDate }) =>
-                makeupTimeId === named.makeupTimeId && localDate === named.localDate,
-            );
-            if (chosen === undefined) throw refusal(log, ids, 'SLOT_NOT_OFFERED', 'not_offered');
-          }
+            await enrollments.lockEnrollments(tx, [seen.id]);
 
-          const postponementId = await store.insertPostponement(tx, {
-            enrollmentId: terms.id,
-            requestedByUserId: userId,
-            reason: asked.reason,
-            // PR #151's review, round 1, nit 1: the interval's «now», not the transaction's start.
-            createdAt: at,
-          });
-          await store.postponeSessions(tx, moved, postponementId);
-          if (onAssessment && !(await assessments?.markPostponed(tx, terms.id, party, at))) {
-            throw new Error(
-              'postponement: an assessment read unpostponed under its lock was not marked',
-            );
-          }
-          await store.recordEvents(
-            tx,
-            moved.map((sessionId) => ({
-              enrollmentId: terms.id,
-              sessionId,
-              kind: 'postponed' as const,
-              occurredAt: at,
-            })),
-          );
-          const offers: Offered[] = [];
-          let booked: MakeupBooked | undefined;
-          if (chosen !== undefined) {
-            // 002:T247: the make-up booked on the named time, as an accepted move's (`bookMoveOn`):
-            // the remedy never offered for a choice. The database's exclusion rolls the whole
-            // request back.
-            const [sessionId] = moved as [string];
-            try {
-              booked = await bookMoveOn(
+            // Under the locks: the enrollment, both accounts, the clock and the interval.
+            const terms = await enrollments.enrollmentFor(tx, seen.id);
+            // An enrollment is never deleted; its parties never change (ERD `enrollments`).
+            if (terms === null) throw new Error('postponement: a locked enrollment vanished');
+            const standings = await store.partiesOf(tx, parties);
+            const counterpartyId =
+              terms.studentUserId === userId ? terms.teacherUserId : terms.studentUserId;
+            const own = standings.get(userId);
+            const counterparty = standings.get(counterpartyId);
+            if (own === undefined) throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
+            if (counterparty !== undefined && counterparty.gender !== own.gender) {
+              throw refusal(log, ids, 'NOT_FOUND', 'gender_differs');
+            }
+            if (own.accountStatus !== 'active' || counterparty?.accountStatus !== 'active') {
+              throw refusal(log, ids, 'ACCOUNT_RESTRICTED', 'party_not_active');
+            }
+            if (terms.status !== 'confirmed') throw conflict(log, ids, 'enrollment_not_confirmed');
+            const at = await clock(tx);
+            // 006:T029: the programme's assessment, read under the programme's lock.
+            const assessment =
+              assessments === undefined ? null : await assessments.assessmentOf(tx, terms.id);
+            const party: AssessmentParty = terms.studentUserId === userId ? 'student' : 'teacher';
+            const onAssessment = assessment?.state === 'awaiting_offer';
+            // 003:T138: the switch, read under the locks, so a request racing a turn-off commits whole
+            // or is refused with nothing written; the assessment's own postponement is not its.
+            if (!onAssessment && !(await postponementOn(settings))) {
+              throw conflict(log, ids, 'feature_off');
+            }
+            if (onAssessment) {
+              const before =
+                party === 'student' ? assessment.studentPostponedAt : assessment.teacherPostponedAt;
+              if (before !== null) throw conflict(log, ids, 'assessment_postponed_once');
+            } else {
+              const last = await store.lastPostponementAt(tx, terms.id, userId);
+              if (!intervalPassed(last, at, intervalWeeks)) {
+                throw conflict(log, ids, 'interval_not_passed');
+              }
+            }
+            // 002:T247: a time is the assessment's alone.
+            if (named !== null && !onAssessment) {
+              throw refusal(log, ids, 'VALIDATION_FAILED', 'time_not_allowed', {
+                details: [{ path: 'makeupTimeId', code: 'not_allowed' }],
+              });
+            }
+            // 002:T247 (F2): and the assessment is never postponed without one.
+            if (named === null && onAssessment) {
+              throw refusal(log, ids, 'VALIDATION_FAILED', 'time_required', {
+                details: [{ path: 'makeupTimeId', code: 'required' }],
+              });
+            }
+
+            // The week's sessions, locked, then read again under their locks.
+            const week = postponementWeek(at, noticeHours);
+            const candidates = await store.weekSessionsOf(tx, terms.id, week);
+            const candidateIds = candidates.map(({ id }) => id);
+            if (candidateIds.length > 0) {
+              await store.lockSessions(tx, candidateIds);
+              for (const id of candidateIds) await store.lockRemediesOf(tx, id);
+            }
+            const movedRows =
+              candidateIds.length === 0
+                ? []
+                : await store.weekSessionsOf(tx, terms.id, week, candidateIds);
+            const moved = movedRows.map(({ id }) => id);
+            if (moved.length === 0) throw conflict(log, ids, 'no_session_in_week');
+
+            // 002:T247: the named time read free under the locks, before anything is written. The
+            // assessment's week holds one session (session 1 or its make-up, never two at once).
+            let chosen: MakeupOccurrence | undefined;
+            if (named !== null) {
+              const [session] = movedRows;
+              if (session === undefined || moved.length > 1) {
+                throw new Error("postponement: an assessment's week holds other than one session");
+              }
+              const free = await freeTimesOf(
                 tx,
                 {
-                  sessionId,
+                  sessionId: session.id,
                   enrollmentId: terms.id,
                   studentUserId: terms.studentUserId,
                   teacherUserId: terms.teacherUserId,
-                  occurrence: chosen,
-                  at,
-                  windows: await windowsAt(settings, at),
+                  lengthMinutes: terms.durationMinutes,
                 },
-                moveBooking,
+                session.startsAt,
+                at,
               );
-            } catch (error: unknown) {
-              if (makeupRefusalOf(error) === null) throw error;
-              throw refusal(log, ids, 'MAKEUP_REFUSED', 'makeup_refused');
+              chosen = free.find(
+                ({ makeupTimeId, localDate }) =>
+                  makeupTimeId === named.makeupTimeId && localDate === named.localDate,
+              );
+              if (chosen === undefined) throw refusal(log, ids, 'SLOT_NOT_OFFERED', 'not_offered');
             }
-          } else {
-            for (const sessionId of moved) {
-              const offered = await offer.offerLocked(tx, sessionId);
-              if (offered !== null) offers.push(offered);
-            }
-          }
-          // FR-POSTPONE-5: inside the keyed effect, so a replay tells nothing.
-          for (const sessionId of moved) {
-            live.afterCommit([counterpartyId], {
-              type: 'session',
-              sessionId,
+
+            const postponementId = await store.insertPostponement(tx, {
               enrollmentId: terms.id,
+              requestedByUserId: userId,
+              reason: asked.reason,
+              // PR #151's review, round 1, nit 1: the interval's «now», not the transaction's start.
+              createdAt: at,
             });
-          }
-          live.afterCommit([counterpartyId], { type: 'enrollment', enrollmentId: terms.id });
-          done.value = {
-            sessionIds: moved,
-            offers,
-            ...(booked === undefined ? {} : { booked }),
-          };
-          return {
-            postponementId,
-            sessionIds: moved,
-            ...(booked === undefined
-              ? {}
-              : {
-                  makeup: {
-                    makeupSessionId: booked.makeupSessionId,
-                    startsAt: booked.startsAt.toISOString(),
+            await store.postponeSessions(tx, moved, postponementId);
+            if (onAssessment && !(await assessments?.markPostponed(tx, terms.id, party, at))) {
+              throw new Error(
+                'postponement: an assessment read unpostponed under its lock was not marked',
+              );
+            }
+            await store.recordEvents(
+              tx,
+              moved.map((sessionId) => ({
+                enrollmentId: terms.id,
+                sessionId,
+                kind: 'postponed' as const,
+                occurredAt: at,
+              })),
+            );
+            const offers: Offered[] = [];
+            let booked: MakeupBooked | undefined;
+            if (chosen !== undefined) {
+              // 002:T247: the make-up booked on the named time, as an accepted move's (`bookMoveOn`):
+              // the remedy never offered for a choice. The database's exclusion rolls the whole
+              // request back.
+              const [sessionId] = moved as [string];
+              try {
+                booked = await bookMoveOn(
+                  tx,
+                  {
+                    sessionId,
+                    enrollmentId: terms.id,
+                    studentUserId: terms.studentUserId,
+                    teacherUserId: terms.teacherUserId,
+                    occurrence: chosen,
+                    at,
+                    windows: await windowsAt(settings, at),
                   },
-                }),
-          };
-        },
+                  moveBooking,
+                );
+              } catch (error: unknown) {
+                if (makeupRefusalOf(error) === null) throw error;
+                throw refusal(log, ids, 'MAKEUP_REFUSED', 'makeup_refused');
+              }
+            } else {
+              for (const sessionId of moved) {
+                const offered = await offer.offerLocked(tx, sessionId);
+                if (offered !== null) offers.push(offered);
+              }
+            }
+            const [changed] = moved;
+            if (onAssessment && changed !== undefined) {
+              await tell(notices, tx, [counterpartyId], 'session_time_changed', {
+                sessionId: changed,
+                enrollmentId: terms.id,
+              });
+            }
+            // FR-POSTPONE-5: inside the keyed effect, so a replay tells nothing.
+            for (const sessionId of moved) {
+              live.afterCommit([counterpartyId], {
+                type: 'session',
+                sessionId,
+                enrollmentId: terms.id,
+              });
+            }
+            live.afterCommit([counterpartyId], { type: 'enrollment', enrollmentId: terms.id });
+            done.value = {
+              sessionIds: moved,
+              offers,
+              ...(booked === undefined ? {} : { booked }),
+            };
+            return {
+              postponementId,
+              sessionIds: moved,
+              ...(booked === undefined
+                ? {}
+                : {
+                    makeup: {
+                      makeupSessionId: booked.makeupSessionId,
+                      startsAt: booked.startsAt.toISOString(),
+                    },
+                  }),
+            };
+          }),
       );
 
       if (done.value !== undefined) {

@@ -75,6 +75,7 @@ const STRANGER = '0199d0a0-0000-7000-8000-00000000c003';
 const REQUEST = '0199d0a0-0000-7000-8000-00000000d001';
 const OTHER_REQUEST = '0199d0a0-0000-7000-8000-00000000d002';
 const NEW_REQUEST = '0199d0a0-0000-7000-8000-00000000d0ff';
+const OTHER_SESSION = '0199d0a0-0000-7000-8000-00000000a002';
 const NOWHERE = '0199d0a0-0000-7000-8000-00000000a0ff';
 const KEY = 'cancel-key-0199d0a0-0001';
 
@@ -83,6 +84,8 @@ const STARTS = new Date('2026-11-08T15:00:00.000Z');
 const ENDS = new Date('2026-11-08T15:45:00.000Z');
 /** 004:T090: the lapse of a request with no new time or a later one, 12 hours before the start. */
 const LAPSE = new Date('2026-11-08T03:00:00.000Z');
+/** T114: the latest sending, the time to answer (6 hours) before the lapse. */
+const SENDABLE_UNTIL = new Date('2026-11-07T21:00:00.000Z');
 /** One millisecond before the lapse. */
 const JUST_BEFORE = new Date('2026-11-08T02:59:59.999Z');
 /** 004:T090: the teacher's make-up-only time and the occurrences read of it. */
@@ -260,12 +263,19 @@ const store: CancellationStore = {
   },
   partyRequestsSince: async (_tx, enrollmentId, userId, since) => {
     trace.push(`count requests of ${userId} since ${since.toISOString()}`);
-    return [...requests.values()].filter(
-      (row) =>
-        sessions.get(row.sessionId)?.enrollmentId === enrollmentId &&
-        row.requestedByUserId === userId &&
-        row.createdAt.getTime() > since.getTime(),
-    ).length;
+    return [...requests.values()]
+      .filter(
+        (row) =>
+          sessions.get(row.sessionId)?.enrollmentId === enrollmentId &&
+          row.requestedByUserId === userId &&
+          row.createdAt.getTime() > since.getTime(),
+      )
+      .map(({ status, createdAt, requested, sessionId }) => ({
+        status,
+        createdAt,
+        requested,
+        sessionStartsAt: sessions.get(sessionId)?.startsAt ?? STARTS,
+      }));
   },
   lockSessions: async (_tx, ids) => {
     trace.push(`lock sessions ${[...ids].join(',')}`);
@@ -445,6 +455,8 @@ beforeEach(() => {
   settingValues = {
     move_request_enabled: 1,
     move_request_notice_hours: 12,
+    // T114 (SRS DEC-197): the other party's time to answer.
+    move_request_answer_hours: 6,
     move_request_earliest_lead_hours: 24,
     move_requests_per_week: 1,
     first_session_lead_hours: 0,
@@ -601,8 +613,8 @@ describe('sessions.cancellation.request: admitted (FR-456, R-310)', () => {
     ]);
   });
 
-  it('admits a request at the notice, 12 hours before the start (004:T090)', async () => {
-    now = LAPSE;
+  it('admits a request 18 hours before the start, the notice and the time to answer (004:T090, T114)', async () => {
+    now = SENDABLE_UNTIL;
     expect((await ask(STUDENT)).status).toBe('pending');
   });
 
@@ -1315,6 +1327,16 @@ describe('sessions.cancellation.request: the move request (004:T090)', () => {
     );
   });
 
+  it('an earlier time leaves the notice and the time to answer where they are longer than the lead (T114)', async () => {
+    settingValues['move_request_earliest_lead_hours'] = 12;
+    now = new Date('2026-11-06T21:00:01.000Z');
+    offered = [occurrence('2026-11-07', '17:00:00', '2026-11-07T15:00:00.000Z'), LATER];
+    const earlier = { ...PICK, localDate: '2026-11-07' };
+    expect((await refusalOf(ask(STUDENT, SESSION, quiet, earlier))).code).toBe('SLOT_NOT_OFFERED');
+    now = new Date('2026-11-06T21:00:00.000Z');
+    expect((await ask(STUDENT, SESSION, quiet, earlier)).status).toBe('pending');
+  });
+
   it("an earlier time before the end of the enrollment's previous session is not offered", async () => {
     now = new Date('2026-11-06T15:00:00.000Z');
     previousEndsAt = new Date('2026-11-07T15:30:00.000Z');
@@ -1376,6 +1398,27 @@ describe('sessions.cancellation.request: the move request (004:T090)', () => {
       details: [{ path: 'cause', code: 'weekly_limit' }],
     });
     expect(refusalLines()).toEqual([lineOf(STUDENT, 'CONFLICT', 'weekly_limit')]);
+  });
+
+  // T114 (SRS DEC-197): the other party never answered it, so it is not the sender's one.
+  it.each([
+    ['expired', 'expired' as const],
+    ['past its lapse, still written pending', 'pending' as const],
+  ])('a request %s is not counted in the week', async (_name, status) => {
+    sessions.set(
+      OTHER_SESSION,
+      session({ id: OTHER_SESSION, startsAt: new Date('2026-11-07T20:00:00.000Z') }),
+    );
+    requests.set(
+      OTHER_REQUEST,
+      request({
+        id: OTHER_REQUEST,
+        sessionId: OTHER_SESSION,
+        status,
+        createdAt: new Date('2026-11-06T15:00:00.000Z'),
+      }),
+    );
+    expect((await ask(STUDENT)).status).toBe('pending');
   });
 
   it('a request sent seven days before or earlier is not counted, nor the other party’s', async () => {
@@ -1593,7 +1636,8 @@ describe('sessions.cancellation.answer: the move request (004:T090)', () => {
 
 describe('sessions.cancellation.moveOptions (004:T090)', () => {
   /** The sheet's two numbers, from their settings. */
-  const NUMBERS = { noticeHours: 12, perWeek: 1 };
+  const NUMBERS = { noticeHours: 18, perWeek: 1 };
+  const NONE = { available: false, options: [], ...NUMBERS };
   const options = (userId: string, sessionId = SESSION) =>
     services.moveOptions({ userId }, { sessionId }, log);
 
@@ -1618,13 +1662,51 @@ describe('sessions.cancellation.moveOptions (004:T090)', () => {
 
   it('none free, the switch off, or a session no longer scheduled: not available', async () => {
     offered = [{ ...LATER, state: 'taken' }];
-    expect(await options(STUDENT)).toEqual({ available: false, options: [], ...NUMBERS });
+    expect(await options(STUDENT)).toEqual({ ...NONE, unavailable: 'no_makeup_time' });
     offered = [LATER];
     settingValues['move_request_enabled'] = 0;
-    expect(await options(TEACHER)).toEqual({ available: false, options: [], ...NUMBERS });
+    expect(await options(TEACHER)).toEqual({ ...NONE, unavailable: 'feature_off' });
     settingValues['move_request_enabled'] = 1;
     sessions.set(SESSION, session({ status: 'cancelled_by_agreement' }));
-    expect(await options(STUDENT)).toEqual({ available: false, options: [], ...NUMBERS });
+    expect(await options(STUDENT)).toEqual(NONE);
+  });
+
+  // T114 (SRS DEC-197): why the button is off, in the sending's own order.
+  it('past the notice and the time to answer: too_late, for both; at it, available', async () => {
+    now = SENDABLE_UNTIL;
+    expect((await options(STUDENT)).available).toBe(true);
+    now = new Date(addSeconds(SENDABLE_UNTIL, 1));
+    for (const who of [STUDENT, TEACHER]) {
+      expect(await options(who)).toEqual({ ...NONE, unavailable: 'too_late' });
+    }
+  });
+
+  it('the week’s one sent: weekly_limit with when another may be, the other party’s own still open', async () => {
+    requests.set(
+      OTHER_REQUEST,
+      request({
+        id: OTHER_REQUEST,
+        status: 'declined',
+        createdAt: new Date('2026-11-05T10:00:00.000Z'),
+      }),
+    );
+    expect(await options(STUDENT)).toEqual({
+      ...NONE,
+      unavailable: 'weekly_limit',
+      nextRequestAt: '2026-11-12T10:00:00.000Z',
+    });
+    expect((await options(TEACHER)).available).toBe(true);
+  });
+
+  it('a pending request’s times are listed to its answer, past the sending’s time and with the week’s one sent', async () => {
+    now = JUST_BEFORE;
+    requests.set(OTHER_REQUEST, request({ id: OTHER_REQUEST, requestedByUserId: TEACHER }));
+    expect(await options(STUDENT)).toMatchObject({ available: true, options: [{ state: 'free' }] });
+    requests.set(
+      REQUEST,
+      request({ status: 'declined', createdAt: new Date('2026-11-05T10:00:00.000Z') }),
+    );
+    expect((await options(STUDENT)).available).toBe(true);
   });
 
   it('a stranger, a nonexistent session and the other gender answer NOT_FOUND, no time read (R-GENDER-2)', async () => {

@@ -35,7 +35,8 @@
 // `moveOptions` answers (`pickOf`), sent unchanged with every forged, guessed or other gender's
 // id, so a refusal is never the time's; the teacher's names none. The week's count (one request per
 // party per enrollment) is raised for these attacks, which send many on one pair: it is the database
-// specs' (`move-requests.spec.ts`). `sessions.cancellation.moveOptions` is registered with the same
+// specs' (`move-requests.spec.ts`). 004:T114: the options answer none once the week's are sent, so
+// their attacks raise it too. `sessions.cancellation.moveOptions` is registered with the same
 // kinds: the other gender's or a forged session answers as a nonexistent one, and the teacher reads
 // whether a time is free, never the student's times.
 import { randomUUID } from 'node:crypto';
@@ -383,7 +384,7 @@ const optionsOf = (caller: AppCaller, sessionId: string) =>
 const moveOptionsAttacks: SessionProcedureAttacks = {
   path: 'sessions.cancellation.moveOptions',
   holds: HOLDS,
-  attacks: {
+  attacks: counted({
     async directCall(direction) {
       const { own, theirs } = await pairsFor(direction);
       const mine = await optionsOf(own.student.caller, own.sessions.later);
@@ -473,7 +474,7 @@ const moveOptionsAttacks: SessionProcedureAttacks = {
       }
       expect((await optionsOf(own.student.caller, own.sessions.later)).available).toBe(true);
     },
-  },
+  }),
 };
 
 export const sessionsCancellationAttacks: readonly SessionProcedureAttacks[] = [

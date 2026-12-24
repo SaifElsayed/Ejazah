@@ -93,7 +93,8 @@ export const payoutRelease = z.object({
   /**
    * A written release's id, which `payouts.mark` names; absent on one not written. 003:T120: a written
    * one is `held` while a matter is open on its enrollment, and `payouts.mark` refuses it
-   * `waits_for_case`; after a teacher's ijazah dropout, `withdrawn`.
+   * `waits_for_case`; after a teacher's ijazah dropout, `withdrawn`; 004:T113 (SRS DEC-196): a half that a
+   * corrected ruling left with fewer than half of its sessions, `half_not_reached`.
    */
   releaseId: z.uuid().optional(),
   part: shareReleaseMilestone,

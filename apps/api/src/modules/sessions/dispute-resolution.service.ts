@@ -96,6 +96,7 @@ import {
   type MakeupWithdrawalStore,
   makeupWithdrawalStore,
   scheduledMakeupIds,
+  logCaseDismissed,
   settleAfterRuling,
   withdrawalSignals,
 } from './makeup-withdrawal.service.js';
@@ -361,12 +362,14 @@ export function createDisputeResolution({
         sessionId,
         outcome: status,
         at,
+        by: { adminId, reason: input.reason },
         ...(standingParty === undefined ? {} : { lockedOnly: [...OPEN_REMEDY_STATUSES] }),
       });
       await settleFeeAfterRuling(tx, enrollments, {
         enrollmentId,
         was: session.outcomeUnderDispute,
         outcome: status,
+        closedCaseId: settled.closedCaseId,
       });
       if (settled.withdrawnMakeupId !== null) {
         // Q-s2-3 (a): both parties told after the commit (the session's own copies, ADR 0010).
@@ -385,6 +388,7 @@ export function createDisputeResolution({
           'A ruling withdrew the make-up',
         );
       }
+      logCaseDismissed(log, sessionId, settled);
       if (settled.revivedRemedyId !== null) {
         // PR #164 r1 Major 1: an automatic move, one line of ids and its action.
         log.info(

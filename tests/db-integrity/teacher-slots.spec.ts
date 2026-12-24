@@ -95,7 +95,7 @@ async function withMakeupTimes(teacherId: string): Promise<string> {
       teacher_user_id: teacherId,
       day_of_week: 5,
       start_time_local: startTimeLocal,
-      duration_minutes: 30,
+      duration_minutes: 60,
       timezone: 'Africa/Cairo',
     });
   }
@@ -263,8 +263,9 @@ describe('two overlapping edits of one teacher’s slots leave one (the owner’
 
   it('every update, a deactivation and a reactivation included, waits on the teacher-slots key', async () => {
     // The key alone, as `checkout.hold` takes it before it inserts a hold (R-207): an update that
-    // did not take it would not wait here, whatever the account's lock does.
-    const teacherId = await makeUser(db);
+    // did not take it would not wait here, whatever the account's lock does. T156: a time opened again
+    // needs its make-up times too.
+    const teacherId = await withMakeupTimes(await makeUser(db));
     const slotId = await activeSlot(teacherId, 4, '09:00:00');
     for (const isActive of [false, true]) {
       const ended = await race(

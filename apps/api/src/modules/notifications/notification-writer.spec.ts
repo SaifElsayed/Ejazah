@@ -185,6 +185,13 @@ describe('the thirteen v1.0 kinds (T005, FR-619, DEC-71; T047; 006:T079; T052)',
       // 005:T052 (SRS DEC-192): that the other party waits, to the student and to the teacher.
       'session_teacher_waiting',
       'session_student_waiting',
+      // 005:T053 (SRS DEC-194): a make-up to choose, one booked, a session postponed or cancelled.
+      'makeup_proposed',
+      'makeup_booked',
+      'session_time_changed',
+      // 005:T054 (SRS DEC-201): a weekly-time request to answer; a renewal open for payment.
+      'time_request_received',
+      'renewal_opened',
     ]);
 
     // @ts-expect-error -- T005: a v1.1 kind is not recorded in v1.0 (R-406)

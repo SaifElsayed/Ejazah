@@ -18,7 +18,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotentRequest } from '../../platform/idempotency/idempotency.service.js';
-import type { LivePublisher } from '../../platform/live/live-publisher.js';
+import { type LivePublisher, publisherOn } from '../../platform/live/live-publisher.js';
 import { createLogger, type Logger } from '../../platform/logging/logger.js';
 import type { AssessmentFacts, AssessmentSide } from './assessment-not-held.port.js';
 import type { EnrollmentTerms } from './enrollment-side.port.js';
@@ -366,7 +366,7 @@ describe('sessions.postpone: the postponement (FR-POSTPONE-1, FR-POSTPONE-2)', (
     ]);
   });
 
-  it('tells the other party on the live channel, each session and the enrollment, with no push (FR-POSTPONE-5)', async () => {
+  it('tells the other party on the live channel, each session and the enrollment, no push of an ordinary one (FR-POSTPONE-5)', async () => {
     await postpone(TEACHER);
     expect(published).toEqual([
       { to: [STUDENT], event: { type: 'session', sessionId: FIRST, enrollmentId: ENROLLMENT } },
@@ -524,7 +524,11 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
     },
   };
 
+  /** 004:T111: what the writer was handed. */
+  let told: unknown[];
+
   beforeEach(() => {
+    told = [];
     marked = [];
     makeups = [];
     makeupError = null;
@@ -576,6 +580,12 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
       },
       moveBooking,
       transactions: { run: (work) => work(tx) },
+      notices: {
+        record: async (on, notice) => {
+          expect(publisherOn(on)).toBe(live);
+          told.push(notice);
+        },
+      },
     });
   });
 
@@ -595,6 +605,29 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
       trace.indexOf('read assessment'),
     );
     expect(trace.indexOf('mark student postponed')).toBeLessThan(trace.indexOf('commit'));
+  });
+
+  // 004:T111 (SRS DEC-194).
+  it.each([
+    ['student', STUDENT, TEACHER],
+    ['teacher', TEACHER, STUDENT],
+  ])('tells the other party session_time_changed when the %s postpones it', async (_n, by, to) => {
+    await postponeAssessment(by);
+    expect(told).toEqual([
+      {
+        userId: to,
+        type: 'session_time_changed',
+        payload: { sessionId: FIRST, enrollmentId: ENROLLMENT },
+      },
+    ]);
+  });
+
+  it('tells nothing on a refusal, nor of a postponement that is no assessment’s (T111)', async () => {
+    assessment = { ...assessment, studentPostponedAt: new Date('2026-11-17T10:00:00.000Z') };
+    await refusalOf(postponeAssessment(STUDENT));
+    assessment = { ...assessment, state: 'offered' };
+    await postponeAssessment(TEACHER, {});
+    expect(told).toEqual([]);
   });
 
   it('refuses the same party’s second postponement: assessment_postponed_once, nothing written', async () => {

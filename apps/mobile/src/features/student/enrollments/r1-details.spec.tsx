@@ -23,7 +23,7 @@ import {
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatTime, formatWeekday, weekdayIn } from '../../../lib/formatters';
+import { formatDate, formatEachWeekday, formatTime, weekdayIn } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { EnrollmentDetail } from './screens/EnrollmentDetail';
 
@@ -92,7 +92,7 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
 const weekly = (direction: Direction, { startsAt }: ListedSession) =>
   said(direction, 'common.time.weeklySlot', {
-    weekday: formatWeekday(weekdayIn(startsAt, CAIRO), localeOf(direction)),
+    weekday: formatEachWeekday(weekdayIn(startsAt, CAIRO), localeOf(direction)),
     time: formatTime(startsAt, CAIRO, localeOf(direction)),
   });
 

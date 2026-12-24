@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApplication } from '../../../app.module.js';
 import { RateLimiter } from '../../guards/rate-limit.guard.js';
 import { createLogger } from '../../logging/logger.js';
+import { SETTINGS_REGISTRY } from '../../settings/registry.js';
 import { SettingError, type SettingsReader } from '../../settings/settings-reader.js';
 import { designAssets } from '../assets.js';
 import { PUBLIC_PAGE_CSP } from '../route.js';
@@ -185,28 +186,31 @@ describe('GET /terms (T039, FR-127)', () => {
     version = '2026-12';
     const arabic = (await (await fetch(`${origin}/terms`)).text()).replace(/\s+/g, ' ');
     expect(arabic).toContain(
-      'إذا تمت حلقة التقييم فلا تُرد رسومها، سواء أكملت مع المعلم أم لم تكمل. وإذا أكملت، تدفع سعر الباقة كاملًا، ويُحسب منه ما دفعته في التقييم. وإن لم تكمل ثم حجزت مع المعلم نفسه في المسار نفسه، خُصم ما دفعته من ثمن الباقة. وإن لم يرسل المعلم عرضه بعد حلقة التقييم وأغلقت الإدارة الطلب، رُدت رسوم التقييم كاملة. وإن كان الحجز بلا حلقة تقييم جديدة وأغلقت الإدارة الطلب لهذا السبب، فلا يُرد شيء من رسوم التقييم السابق.',
+      'إذا تمت حلقة التقييم فلا تُرد رسومها، سواء أكملت مع المعلم أم لم تكمل. وإذا أكملت، تدفع سعر الباقة كاملًا، ويُحسب منه ما دفعته في التقييم. وإن لم تكمل ثم حجزت مع المعلم نفسه في المسار نفسه، خُصم ما دفعته من ثمن الباقة. وإن لم يرسل المعلم عرضه بعد حلقة التقييم وأغلقت الإدارة الطلب، رُدت رسوم التقييم كاملة، إلا إذا غبت عن الحلقة. وتُرد كاملة كذلك إذا توقف المعلم قبل أن تدفع باقي ثمن الباقة، إلا إذا كنت في مسار الحفظ وغبت عن الحلقة. وإن كان الحجز بلا حلقة تقييم جديدة، فلا يُرد شيء من رسوم التقييم السابق، سواء لم يرسل المعلم عرضه أم توقف قبل أن تدفع.',
     );
-    expect(arabic).toContain('آخر تحديث: 2026-12-23');
+    expect(arabic).toContain('آخر تحديث: 2026-12-24');
     const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
     expect(english).toContain(
-      "If the assessment session takes place, its fee is not paid back, whether or not you continue with the teacher. If you continue, you pay the package's full price, and what you paid for the assessment counts towards it. If you do not continue and later book the same teacher on the same track, what you paid is taken off the package's price. If the teacher does not send their offer after the assessment session and the administration closes the request, the assessment fee is refunded in full. If that booking was made without a new assessment session and the administration closes the request for this reason, nothing of the earlier assessment's fee is refunded.",
+      "If the assessment session takes place, its fee is not paid back, whether or not you continue with the teacher. If you continue, you pay the package's full price, and what you paid for the assessment counts towards it. If you do not continue and later book the same teacher on the same track, what you paid is taken off the package's price. If the teacher does not send their offer after the assessment session and the administration closes the request, the assessment fee is refunded in full, unless you missed that session. It is also refunded in full if the teacher stops before you pay the rest of the package's price, unless you are on the recitation track and missed that session. If a booking was made without a new assessment session, nothing of the earlier assessment's fee is refunded, whether the teacher did not send their offer or stopped before you paid.",
     );
   });
 
   // 004:T109 (SRS DEC-189; the owner, 2026-12-23): when attendance counts, with no number: the numbers
-  // are settings, and the room says the clock time.
+  // are settings, and the room says the clock time. 004:T110 (SRS DEC-193): two who meet may join until
+  // the time a party alone stays to.
   it('says when attendance counts, and that a short session may be disputed (§5), in both languages', async () => {
     const arabic = (await (await fetch(`${origin}/terms`)).text()).replace(/\s+/g, ' ');
     expect(arabic).toContain(
       'يُحتسب حضورك إذا دخلت الحلقة خلال مهلة الدخول من بدايتها. وإن كنت وحدك، فابقَ حتى الوقت الذي يظهر لك في الحلقة.',
     );
     expect(arabic).toContain(
-      'إذا دخل الطرفان خلال مهلة الدخول واجتمعا، احتُسبت الحلقة وإن انتهت قبل موعدها. ويحق لك الاعتراض عليها خلال المدة المحددة في التطبيق.',
+      'إذا دخل الطرفان قبل ذلك الوقت واجتمعا، احتُسبت الحلقة وإن تأخر أحدهما أو كلاهما عن مهلة الدخول، أو انتهت الحلقة قبل موعدها. ويحق لك الاعتراض عليها خلال المدة المحددة في التطبيق.',
     );
     const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
     expect(english).toContain('If you are alone, stay until the time shown to you in the session.');
-    expect(english).toContain('the session counts even if it ends early.');
+    expect(english).toContain(
+      'If both parties join before that time and meet, the session counts, even if one or both joined after the joining time or the session ended early. You may dispute it within the period set in the app.',
+    );
   });
 
   it('renders the English fragment for ?lang=en, left to right', async () => {
@@ -346,6 +350,11 @@ describe('the English Terms follow the Arabic (R1 T208, Q9)', () => {
     expect(numbers(english)).toEqual(numbers(arabic));
     expect(english[0]).toBe(`p:Last updated: ${TERMS_PUBLISHED}`);
     expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
+  });
+
+  // 006:T082: the text was dated anew and the setting was not, so an acceptance named the text before.
+  it('is dated as the version a new database plants', () => {
+    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe(TERMS_PUBLISHED);
   });
 
   it('says none of the old contradicting sentences, and that the Arabic governs', async () => {

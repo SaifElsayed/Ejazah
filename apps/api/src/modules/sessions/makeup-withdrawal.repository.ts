@@ -8,6 +8,15 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { RemedyRowStatus } from './remedy-offer.repository.js';
 import { TIME_FREEING_STATUSES } from './sessions.repository.js';
 
+/** A pending counter's columns, cleared as its status leaves (ERD §15 rule 42). */
+const NO_COUNTER = {
+  counterSlotId: null,
+  counterDate: null,
+  counterStartTimeLocal: null,
+  counterTimezone: null,
+  counterProposedAt: null,
+} as const;
+
 type Client = Pick<Transaction, 'session' | 'sessionRemedy' | 'sessionParticipantEvent'>;
 
 /** A make-up of a session, as a withdrawal decides on it. */
@@ -105,19 +114,56 @@ export async function withdrawMakeup(tx: Client, makeupId: string): Promise<bool
   return count === 1;
 }
 
-/** The session's remedy, its id and status; null for none. No lock. */
+/** A session's remedy as a ruling reads it; `caseId` only on one handed to a case (rule 42). */
+export interface RemedyState {
+  readonly id: string;
+  readonly status: RemedyRowStatus;
+  readonly caseId: string | null;
+}
+
+/** The session's remedy; null for none. No lock. */
 export async function remedyStateOf(
   tx: Pick<Transaction, 'sessionRemedy'>,
   sessionId: string,
-): Promise<{ readonly id: string; readonly status: RemedyRowStatus } | null> {
-  return tx.sessionRemedy.findUnique({ where: { sessionId }, select: { id: true, status: true } });
+): Promise<RemedyState | null> {
+  return tx.sessionRemedy.findUnique({
+    where: { sessionId },
+    select: { id: true, status: true, caseId: true },
+  });
 }
 
-/** The remedy `held` where it is still `booked` (Q-8a); whether it moved. */
+/** 004:T113: how many remedies the case holds. */
+export async function remediesOfCase(
+  tx: Pick<Transaction, 'sessionRemedy'>,
+  caseId: string,
+): Promise<number> {
+  return tx.sessionRemedy.count({ where: { status: 'refund_case', caseId } });
+}
+
+/** 006:T082 (PR #188's second review, finding 2): of `caseIds`, those that hold a remedy. No lock. */
+export async function casesHoldingRemedies(
+  tx: Pick<Transaction, 'sessionRemedy'>,
+  caseIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (caseIds.length === 0) return new Set();
+  const held = await tx.sessionRemedy.findMany({
+    where: { status: 'refund_case', caseId: { in: [...caseIds] } },
+    select: { caseId: true },
+  });
+  return new Set(held.flatMap(({ caseId }) => (caseId === null ? [] : [caseId])));
+}
+
+/**
+ * The remedy `held` where it is still `booked` (Q-8a) or (004:T113) its choice open, a pending
+ * counter's columns cleared (rule 42); whether it moved.
+ */
 export async function holdRemedy(tx: Client, remedyId: string): Promise<boolean> {
   const { count } = await tx.sessionRemedy.updateMany({
-    where: { id: remedyId, status: 'booked' },
-    data: { status: 'held' },
+    where: {
+      id: remedyId,
+      status: { in: ['booked', 'awaiting_choice', 'proposed', 'counter_proposed'] },
+    },
+    data: { status: 'held', ...NO_COUNTER },
   });
   return count === 1;
 }
@@ -156,7 +202,7 @@ export async function reviveLapsedRemedy(tx: Client, remedyId: string): Promise<
 
 /**
  * The remedy `lapsed` at `at` where it is still one of `from`, nothing owed, its pending counter's
- * columns cleared (rule 42); whether it moved.
+ * columns and its case cleared (rule 42); whether it moved.
  */
 export async function lapseRemedy(
   tx: Client,
@@ -166,15 +212,7 @@ export async function lapseRemedy(
 ): Promise<boolean> {
   const { count } = await tx.sessionRemedy.updateMany({
     where: { id: remedyId, status: { in: [...from] } },
-    data: {
-      status: 'lapsed',
-      decidedAt: at,
-      counterSlotId: null,
-      counterDate: null,
-      counterStartTimeLocal: null,
-      counterTimezone: null,
-      counterProposedAt: null,
-    },
+    data: { status: 'lapsed', decidedAt: at, caseId: null, ...NO_COUNTER },
   });
   return count === 1;
 }

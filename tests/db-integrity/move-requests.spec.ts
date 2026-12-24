@@ -14,7 +14,10 @@
 //     refused `SLOT_NOT_OFFERED`, never two holders of one time;
 //   - THE WEEK: a party's second request on the enrollment in the week is refused `CONFLICT`
 //     `weekly_limit` with nothing written, the first counted though it was declined; the other party
-//     still asks;
+//     still asks; (004:T114, SRS DEC-197) one that lapsed with no answer is not counted, written
+//     `expired` or not yet;
+//   - THE TIME TO ANSWER (T114): a request 18 hours before its session is sent, one 17 hours before
+//     refused, `moveOptions` saying `too_late`;
 //   - 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): AN ADMINISTRATOR'S WITHDRAWAL frees the
 //     held time for another request at once, and a second withdrawal is refused with nothing
 //     written; HIS RETURN TO THE COUNT lets the sender send another request in the same week; the
@@ -199,6 +202,27 @@ async function enrolled(offer: Offer, startsInSeconds = 2 * DAY) {
 }
 
 type Party = Awaited<ReturnType<typeof enrolled>>;
+
+/** T114: another scheduled session of `party`'s enrollment, starting `startsInSeconds` from now. */
+async function makeSessionOf(party: Party, sequence: number, startsInSeconds: number) {
+  const startsAt = new Date(addSeconds(new Date(), startsInSeconds));
+  return insertRow(db, 'sessions', {
+    enrollment_id: party.enrollmentId,
+    teacher_user_id: party.teacherId,
+    student_user_id: party.studentId,
+    sequence_number: sequence,
+    scheduled_date_local: localDateIn(startsAt, CAIRO),
+    scheduled_start_time_local: '09:00:00',
+    timezone: CAIRO,
+    scheduled_start_at: startsAt.toISOString(),
+    scheduled_end_at: new Date(addMinutes(startsAt, 60)).toISOString(),
+    status: 'scheduled',
+  });
+}
+
+/** T114: the sheet's read by `userId`. */
+const optionsOf = (party: Party, userId: string) =>
+  services.cancellation.moveOptions({ userId }, { sessionId: party.sessionId }, log);
 
 const key = () => `probe-${randomUUID()}`;
 
@@ -551,16 +575,59 @@ describe('the week: one request per party per enrollment, counted whatever becam
   it('the student’s second request after a decline refused weekly_limit, nothing written; the teacher still asks', async () => {
     const offer = await teacher();
     const party = await enrolled(offer);
-    const first = await ask(party, party.studentId, await pickFor(party));
+    const picked = await pickFor(party);
+    const first = await ask(party, party.studentId, picked);
     await answer(party.teacherId, first.requestId, false);
     const before = await writtenFor(party.sessionId);
 
-    expect(await outcomeOf(ask(party, party.studentId, await pickFor(party)))).toEqual({
+    expect(await outcomeOf(ask(party, party.studentId, picked))).toEqual({
       code: 'CONFLICT',
       cause: 'weekly_limit',
     });
     expect(await writtenFor(party.sessionId)).toEqual(before);
     expect((await ask(party, party.teacherId)).status).toBe('pending');
+  });
+
+  // 004:T114 (SRS DEC-197).
+  it('a request that lapsed with no answer is not counted, pending past its lapse or expired; a declined one says when', async () => {
+    const offer = await teacher();
+    const party = await enrolled(offer);
+    const lapsed = await makeSessionOf(party, 2, HOUR);
+    for (const status of ['pending', 'expired']) {
+      await insertRow(db, 'cancellation_requests', {
+        session_id: lapsed,
+        requested_by_user_id: party.studentId,
+        status,
+      });
+    }
+    const sent = await ask(party, party.studentId, await pickFor(party));
+    expect(sent.status).toBe('pending');
+    await answer(party.teacherId, sent.requestId, false);
+
+    const read = await optionsOf(party, party.studentId);
+    expect(read).toMatchObject({ available: false, options: [], unavailable: 'weekly_limit' });
+    const { rows } = await db.query<{ next: Date }>(
+      "SELECT date_trunc('second', created_at) + interval '7 days' AS next FROM cancellation_requests WHERE id = $1",
+      [sent.requestId],
+    );
+    expect(read.nextRequestAt).toBe(rows[0]?.next.toISOString());
+  });
+});
+
+describe('the time to answer: the notice and 6 hours before the session (T114, DEC-197)', () => {
+  it('17 hours before, too late, nothing written; an hour more than 18, sent', async () => {
+    const offer = await teacher();
+    const late = await enrolled(offer, 17 * HOUR);
+    expect(await optionsOf(late, late.teacherId)).toMatchObject({
+      available: false,
+      unavailable: 'too_late',
+    });
+    expect(await outcomeOf(ask(late, late.teacherId))).toEqual({ code: 'CANCELLATION_EXPIRED' });
+    expect((await writtenFor(late.sessionId)).requests).toEqual([]);
+
+    const inTime = await enrolled(await teacher(), 19 * HOUR);
+    expect((await optionsOf(inTime, inTime.teacherId)).available).toBe(true);
+    expect((await ask(inTime, inTime.teacherId)).status).toBe('pending');
   });
 });
 
@@ -711,14 +778,15 @@ describe('an administrator’s withdrawal and return to the count (B1 (a1))', ()
   it('a return lets the sender ask again in the same week; a pending one and a second return are refused', async () => {
     const offer = await teacher();
     const party = await enrolled(offer);
-    const first = await ask(party, party.studentId, await pickFor(party));
+    const picked = await pickFor(party);
+    const first = await ask(party, party.studentId, picked);
     const adminId = await makeAdmin(db);
     expect(await outcomeOf(giveBack(adminId, first.requestId))).toEqual({
       code: 'CONFLICT',
       cause: 'move_request_pending',
     });
     await answer(party.teacherId, first.requestId, false);
-    expect(await outcomeOf(ask(party, party.studentId, await pickFor(party)))).toEqual({
+    expect(await outcomeOf(ask(party, party.studentId, picked))).toEqual({
       code: 'CONFLICT',
       cause: 'weekly_limit',
     });

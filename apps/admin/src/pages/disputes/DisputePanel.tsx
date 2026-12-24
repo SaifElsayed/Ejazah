@@ -4,7 +4,8 @@
 // - the raiser's reason, the session's two parties (lane S's `PartyName`, a deleted one's
 //   stand-in), and the link to the enrollment on `/sessions?enrollment=` (Q4);
 // - a closed dispute's ruling, its reason and its revisions beside it (T059), the revision's button
-//   only while `revisable`, and after a revision what it left as it was (`notUndone`);
+//   only while `revisable`, until when beside it (T113), and after a revision what it left as it was
+//   (`notUndone`);
 // - the telemetry (`DisputeTelemetry`);
 // - the enrollment's chat only while `chatAvailable` (`DisputeChatSection`; Q2: no page of its
 //   own, no reason for viewing);
@@ -175,14 +176,21 @@ function DisputeDetailPanel({ view }: { readonly view: DisputeView }) {
           )}
           {revised === undefined ? null : <RevisedNotice answer={revised} />}
           {view.revisable ? (
-            <span className="self-start">
-              <Button
-                label={t('admin.disputes.view.reviseButton')}
-                variant="secondary"
-                icon={{ name: 'rotate-ccw' }}
-                onPress={() => setRevising(true)}
-              />
-            </span>
+            <>
+              {view.revisableUntil === undefined ? null : (
+                <p className="text-callout">
+                  {t('admin.disputes.view.revisableUntil', when(view.revisableUntil))}
+                </p>
+              )}
+              <span className="self-start">
+                <Button
+                  label={t('admin.disputes.view.reviseButton')}
+                  variant="secondary"
+                  icon={{ name: 'rotate-ccw' }}
+                  onPress={() => setRevising(true)}
+                />
+              </span>
+            </>
           ) : null}
         </section>
       )}

@@ -7,6 +7,7 @@
 // writing «Enrollment completed» (PR #129's review, Minor 3: the sweep after its commit, the outage
 // record on its transaction). No count is read, and five or more
 // Teacher-No-Shows end nothing. Over the real tables: `tests/db-integrity/completion.spec.ts`.
+import { addHours } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -61,6 +62,7 @@ function world({
   moves = true,
   programme,
   generationCase = null,
+  rulings = [],
 }: {
   status?: EnrollmentStatus | null;
   sessions?: readonly CompletionSession[];
@@ -74,19 +76,25 @@ function world({
   programme?: ProgrammeTerms;
   /** 006:T015 (Q-6 (a)): the open case a refused generation opened, or none. */
   generationCase?: 'slot_unavailable' | 'party_restricted' | null;
+  /** 004:T113: what an administrator decided on its sessions, each with its instant. */
+  rulings?: readonly { readonly scheduledEndAt: Date; readonly ruledAt: Date }[];
 } = {}) {
   const completed: string[] = [];
   const keys: string[] = [];
   const settings: SettingsReader = {
     read: async (key, schema) => {
       keys.push(key);
-      return schema.parse(WINDOW_HOURS);
+      return schema.parse(key === 'ruling_revision_hours' ? 24 : WINDOW_HOURS);
     },
   };
   const store: CompletionStore = {
     sessionsOf: async (_tx, id) => {
       expect(id).toBe(ENROLLMENT);
       return sessions;
+    },
+    rulingsOf: async (_tx, id) => {
+      expect(id).toBe(ENROLLMENT);
+      return rulings;
     },
     studentSuspendedCaseOpen: async () => suspendedCase,
     adminCancellationCaseOpen: async (_tx, id) => {
@@ -136,6 +144,24 @@ describe('completeIfDue (T015, FR-449)', () => {
     const { completion, completed } = world({ at: new Date('2026-11-04T07:59:59Z') });
     expect(await completion.completeIfDue(tx, ENROLLMENT)).toBe(false);
     expect(completed).toEqual([]);
+  });
+
+  // 004:T113 (SRS DEC-196): completed the minute after a late ruling, it could be corrected by nobody.
+  it('waits until a ruling can no longer be corrected, 24 hours after it, and no longer', async () => {
+    const ruledAt = new Date(addHours(CLOSES, 5));
+    const rulings = [{ scheduledEndAt: LAST_END, ruledAt }];
+    const at = (hours: number) => new Date(addHours(ruledAt, hours));
+    const ruled = world({ rulings, at: at(0) });
+    expect(await ruled.completion.completeIfDue(tx, ENROLLMENT)).toBe(false);
+    expect(ruled.completed).toEqual([]);
+    expect(ruled.keys).toEqual(['dispute_window_hours', 'ruling_revision_hours']);
+    const last = at(23);
+    expect(await world({ rulings, at: last }).completion.completeIfDue(tx, ENROLLMENT)).toBe(false);
+    expect(await world({ rulings, at: at(24) }).completion.completeIfDue(tx, ENROLLMENT)).toBe(
+      true,
+    );
+    const early = [{ scheduledEndAt: LAST_END, ruledAt: LAST_END }];
+    expect(await world({ rulings: early }).completion.completeIfDue(tx, ENROLLMENT)).toBe(true);
   });
 
   it('counts the window from the last session that can be disputed, not a later cancelled one', async () => {

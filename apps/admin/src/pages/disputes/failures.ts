@@ -102,6 +102,8 @@ function reviseRefusal(error: unknown): MessageKey | undefined {
       const cause = detailOf(error, 'cause');
       if (cause === 'window_closed') return 'admin.disputes.revise.refused.windowClosed';
       if (cause === 'makeup_started') return 'admin.disputes.revise.refused.makeupStarted';
+      if (cause === 'enrollment_ended') return 'admin.disputes.revise.refused.enrollmentEnded';
+      if (cause === 'share_released') return 'admin.disputes.revise.refused.shareReleased';
       return 'admin.disputes.revise.refused.notNow';
     }
     case 'RULING_SUPERSEDED':

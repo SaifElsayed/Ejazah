@@ -246,12 +246,15 @@ export const sessionsGetOutput = z.object({
    * no longer `scheduled`. An entry counts until `entryUntil`; whoever is alone is counted present when
    * still there at `stayUntil`. `enteredInTime` and `stayed` are the caller's own, `met` whether the two
    * have been together long enough for the session to count. A hint: the evaluation decides. Additive.
+   * 004:T110 (SRS DEC-193): `countsIfMet`, the caller entered by `stayUntil`, the last entry that holds
+   * the session with the other; absent from an older server. Additive (R-API-9).
    */
   attendance: z
     .object({
       entryUntil: z.iso.datetime(),
       stayUntil: z.iso.datetime(),
       enteredInTime: z.boolean(),
+      countsIfMet: z.boolean().optional(),
       stayed: z.boolean(),
       met: z.boolean(),
     })
@@ -780,13 +783,30 @@ export type SessionsAssessmentNotHeldRefusalCause = z.infer<
 // («لا توجد مواعيد تعويض متاحة الآن»). The student reads the occurrences with their states; the
 // teacher reads none, only `available` (no teacher-reachable output carries `busy`). A stranger and
 // the other gender answer `NOT_FOUND` (R-GENDER-2).
+// 004:T114 (SRS DEC-197): `unavailable` says why none may be sent, in the sending's own order: the
+// move request turned off, its time passed (the notice and the time to answer before the session),
+// the caller's requests of the week sent (`nextRequestAt`: when another may be), or no free time;
+// absent while one may be sent, while a request is pending on the session (it is answered, not sent)
+// and on a session no longer scheduled. Both optional, so an older app reads `available` alone.
+export const sessionsMoveUnavailable = z.enum([
+  'feature_off',
+  'too_late',
+  'weekly_limit',
+  'no_makeup_time',
+]);
+export type SessionsMoveUnavailable = z.infer<typeof sessionsMoveUnavailable>;
 export const sessionsCancellationMoveOptionsInput = z.object({ sessionId: z.uuid() });
 export const sessionsCancellationMoveOptionsOutput = z.object({
   available: z.boolean(),
   options: z.array(makeupOption),
-  /** `move_request_notice_hours` and `move_requests_per_week`, for the sheet's line. */
+  /**
+   * How long before the session a request is sent, `move_request_notice_hours` and (T114)
+   * `move_request_answer_hours` together, and `move_requests_per_week`, for the sheet's line.
+   */
   noticeHours: z.int().positive(),
   perWeek: z.int().positive(),
+  unavailable: sessionsMoveUnavailable.optional(),
+  nextRequestAt: z.iso.datetime().optional(),
 });
 export type SessionsCancellationMoveOptionsInput = z.infer<
   typeof sessionsCancellationMoveOptionsInput

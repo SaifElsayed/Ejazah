@@ -12,6 +12,9 @@
 // - A teacher's dropout on recitation: the refund of the sessions not taken (a session the student
 //   missed is consumed, not refunded: Q-C3 (b)), and no release to the teacher (006:T027, SRS DEC-119,
 //   the owner's Q-m2 re-asked, 2026-12-01: 0, replacing the share of the sessions taken).
+//   006:T082 (SRS DEC-199): with nothing paid but the assessment, its fee is the refund, whole, taken
+//   or not, unless the student missed it (`assessmentGoesBack`); an administrator's end that covered
+//   the teacher's suspension is the same dropout.
 // - A close on a complaint against the student: the refund of the sessions not consumed, and the
 //   teacher's release of the share of those delivered and of those the student missed, less what an
 //   earlier release gave (T105's `student_complaint_close`, Q-B1-5 (a)). Since 003:T112 (Q-4 (a)) that
@@ -64,6 +67,7 @@ import {
 
 import { type OrderMoney, poundsOf, sumOfMoney } from './order-refund.js';
 import {
+  assessmentGoesBack,
   closingCauseOf,
   complaintCloseAmount,
   CONSUMED,
@@ -149,6 +153,8 @@ export type CaseAmount =
         readonly cause: 'recitation_dropout' | 'student_complaint_close' | 'direct_end';
         readonly refund_piasters: Piasters | null;
         readonly refund: Money;
+        /** 006:T082 (SRS DEC-199): a recitation dropout before the rest was paid: the fee, whole. */
+        readonly assessmentOnly?: true;
       })
   | (Refunds &
       TeacherRelease & {
@@ -393,9 +399,25 @@ export function caseAmountOf(facts: CaseAmountFacts): CaseAmount | undefined {
   const values = programme
     ? programmeValues(facts.orders, currency, programmePlaces(facts.orders, sessions))
     : packageValues(order, sessionCount);
+  if (
+    (cause === 'teacher_dropout' || coveredSuspension) &&
+    assessmentGoesBack(facts.orders, sessions)
+  ) {
+    const fee = values.untaken([]);
+    return {
+      cause: 'recitation_dropout',
+      assessmentOnly: true,
+      refund: fee.amount,
+      refund_piasters: fee.amount_piasters,
+      release_piasters: piasters(0),
+      ...values.refunds,
+    };
+  }
   const consumed = sequencesIn(sessions, CONSUMED);
   const untaken = values.untaken(consumed);
-  if (cause === 'teacher_dropout') {
+  // 003:T125 (SRS DEC-85, DEC-119): the suspension covered by the administration's end is a dropout here
+  // too, as the release reads it (`closingCauseIn`).
+  if (cause === 'teacher_dropout' || coveredSuspension) {
     return {
       cause: 'recitation_dropout',
       refund: untaken.amount,

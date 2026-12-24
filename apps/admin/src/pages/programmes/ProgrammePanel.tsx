@@ -140,9 +140,12 @@ function ProgrammeRecord({
   );
   const notHeld = programme.assessmentHeld === false || openNotHeld;
   // 006:T079 (SRS DEC-183): while a missing offer waits for the decision, its own line says what becomes
-  // of the fee; a case is opened by hand only where the close would give the fee back.
+  // of the fee; a case is opened by hand only where the close would give the fee back, and on a closed
+  // programme only where none is open on it.
   const openNoOffer = open.find((request) => request.kind === 'no_offer');
-  const feeGoesBack = openNoOffer === undefined || openNoOffer.feeOnClose === 'returns';
+  const feeCaseOpen = programme.feeCaseOpen === true;
+  const feeGoesBack =
+    openNoOffer === undefined ? !feeCaseOpen : openNoOffer.feeOnClose === 'returns';
   const fee = feeOf(programme);
   const assessmentOrder = programme.orders.find(
     (order) => order.kind === 'assessment' && (fee !== 'refunded' || order.status === 'refunded'),
@@ -249,6 +252,13 @@ function ProgrammeRecord({
         )}
         <NotesSection programme={programme} />
         <AssessmentSection programme={programme} />
+        {programme.assessmentDisputed === true ? (
+          <section className="section">
+            <Banner icon={{ name: 'scale' }} tone="info">
+              {t('admin.programme.compensation.disputed')}
+            </Banner>
+          </section>
+        ) : null}
         {fee === 'free' && openNotHeld && (programme.freeReturn ?? null) === null ? (
           <section className="section">
             <Banner icon={{ name: 'triangle-alert' }} tone="warning">
@@ -270,10 +280,13 @@ function ProgrammeRecord({
               {t('admin.programme.compensation.notHeld')}
             </Banner>
             {assessmentOrder === undefined ? null : (
-              <AssessmentFee paymentId={assessmentOrder.paymentId} />
+              <AssessmentFee paymentId={assessmentOrder.paymentId} isStudents={feeGoesBack} />
             )}
             {feeGoesBack ? (
               <p className="text-callout">{t('admin.programme.compensation.feeIsStudents')}</p>
+            ) : null}
+            {feeCaseOpen ? (
+              <p className="text-callout">{t('admin.programme.effects.fee.askedBack')}</p>
             ) : null}
             <span className="row wrap gap-2">
               {assessmentOrder === undefined ? null : <OrderLink order={assessmentOrder} />}
@@ -415,13 +428,25 @@ function OrderLink({ order }: { readonly order: ProgrammeDetail['orders'][number
 
 /** The assessment fee's amount, as its order holds it; L7-5: a line while it is read, and the words and a
  *  retry when the read fails. */
-function AssessmentFee({ paymentId }: { readonly paymentId: string }) {
+/** The assessment's fee as paid; `isStudents`, and that it is the student's, only where it goes back. */
+function AssessmentFee({
+  paymentId,
+  isStudents,
+}: {
+  readonly paymentId: string;
+  readonly isStudents: boolean;
+}) {
   const t = useT();
   const { text: amount, failed, retry } = usePaidAmountText(paymentId);
   if (amount !== undefined) {
     return (
       <p className="text-callout text-medium">
-        {t('admin.programme.compensation.feeAmount', { amount })}
+        {t(
+          isStudents
+            ? 'admin.programme.compensation.feeAmount'
+            : 'admin.programme.compensation.feeAmountAlone',
+          { amount },
+        )}
       </p>
     );
   }

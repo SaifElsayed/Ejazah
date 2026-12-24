@@ -24,6 +24,7 @@ import type { Direction } from '../../../lib/direction';
 import {
   formatTime,
   formatWallClock,
+  formatEachWeekday,
   formatWeekday,
   formatWeekdayDate,
 } from '../../../lib/formatters';
@@ -273,7 +274,7 @@ describe.each(PLACES)('%s (M11, M12)', (_name, ui, serve) => {
 describe('a line names a city only where there are two clocks to tell apart (M12, P91)', () => {
   const slotLine = (direction: Direction) =>
     said(direction, 'common.time.weeklySlot', {
-      weekday: formatWeekday(SLOT.dayOfWeek, localeOf(direction)),
+      weekday: formatEachWeekday(SLOT.dayOfWeek, localeOf(direction)),
       time: formatWallClock(SLOT.startTimeLocal, localeOf(direction)),
     });
   const weeklyTimes = (zone: string, sessions: readonly ListedSession[]) =>

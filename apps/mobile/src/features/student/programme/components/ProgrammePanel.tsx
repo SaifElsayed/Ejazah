@@ -12,6 +12,7 @@
 // refusal is said in place, and the panel is read again. Q-A1 (a) (the owner, 2026-11-25): once a
 // payment's hosted page closes the student stays here (`openProgrammeCheckout`), never `processing`.
 // The cancellation is worded as declining the offer; refused `payment_processing`, it says so.
+// 006:T083 (SRS DEC-199): while the offer is awaited with nothing paid, «إلغاء الطلب» (`AwaitingCancel`).
 // After lane s's contract (Q-3 (a)): the panel hangs on the enrollment's `programme` marker; an
 // enrollment without one reads no `programme.get`, and a failed read says so.
 // 006:T030 (B-FA; SRS DEC-116, FR-753; ERD §15 rule 92): a recitation offer has no months (`monthCount`
@@ -145,6 +146,7 @@ import {
 } from '../gates';
 import { AssessmentEnd } from './AssessmentEnd';
 import { AutoRenewConsent, useAutoRenewConsent } from './AutoRenewConsent';
+import { AwaitingCancel } from './AwaitingCancel';
 import { PayReminder } from './PayReminder';
 import { DetailButtons, NotesCard } from '../../../shared/enrollment-details';
 
@@ -1410,6 +1412,12 @@ export function ProgrammeScreen({
             : t('programme.student.awaiting.heldAgain', { gender })}
         </Note>
         {more}
+        <AwaitingCancel
+          programme={programme}
+          gender={gender}
+          busy={busy === 'cancel' ? 'sending' : busy === null ? null : 'held'}
+          onCancel={() => void act('cancel', actions.cancel)}
+        />
       </StackScreen>
     );
   }

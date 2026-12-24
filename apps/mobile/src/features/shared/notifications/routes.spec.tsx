@@ -93,6 +93,31 @@ describe('the notifications routes (005:T029)', () => {
     }
   });
 
+  // 005:T054 (SRS DEC-201): a weekly-time request opens the enrollment it is on, for the role.
+  it.each([
+    [StudentRoute, '/(student)/enrollments/[id]', { id: ENROLLMENT }],
+    [TeacherRoute, '/(teacher)/students/[enrollmentId]', { enrollmentId: ENROLLMENT }],
+  ] as const)(
+    'a weekly-time request opens its enrollment (%#)',
+    async (Route, pathname, params) => {
+      mockApi.api.notifications.list.query.mockResolvedValue({
+        items: [{ ...rows[0]!, kind: 'time_request_received' }],
+        timezone: 'Africa/Cairo',
+        answeredAt: '2026-12-15T10:00:00.000Z',
+      });
+      await renderIn(
+        'rtl',
+        <QueryClientProvider client={queries}>
+          <Route />
+        </QueryClientProvider>,
+      );
+      await fireEvent.press(
+        await screen.findByText(translate('ar', 'notifications.push.time_request_received.title')),
+      );
+      expect(mockPush).toHaveBeenCalledWith({ pathname, params });
+    },
+  );
+
   it.each([
     ['student', StudentLayout],
     ['teacher', TeacherLayout],

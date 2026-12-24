@@ -44,6 +44,8 @@
 // 004:T109 (SRS DEC-189; the owner's picture of 2026-12-23): a party alone in the room reads at the
 // stage's foot until when to stay for their attendance to count, then that it has been counted
 // (`alone.ts`); leaving before that moment, by the bar or the system's back, asks first and says why.
+// 004:T110 (SRS DEC-193): whoever entered after minute 15 reads there, with the other or without, that
+// the session may not be counted.
 import type { SessionsGetOutput } from '@ijazah/contracts';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -202,7 +204,9 @@ function Room({
           text:
             line.kind === 'stay'
               ? t('session.room.alone.stay', { time: timeOf(line.until), ...who })
-              : t('session.room.alone.late', { time: timeOf(line.entryUntil), ...who }),
+              : line.kind === 'late'
+                ? t('session.room.alone.late', { time: timeOf(line.entryUntil), ...who })
+                : t('session.room.alone.mayNotCount'),
         };
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>

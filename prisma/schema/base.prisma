@@ -855,6 +855,13 @@ enum NotificationType {
   // 005:T052: the other party waits in the session's room: told to the student, then to the teacher.
   session_teacher_waiting
   session_student_waiting
+  // 005:T053: a make-up is the student's to choose; one is booked; a session was postponed or cancelled.
+  makeup_proposed
+  makeup_booked
+  session_time_changed
+  // 005:T054: a weekly-time request, to the party who must answer it; a renewal open for payment.
+  time_request_received
+  renewal_opened
 
   @@map("notification_type")
 }

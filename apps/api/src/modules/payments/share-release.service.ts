@@ -55,6 +55,9 @@ import {
   unmarkedReleasesAfter,
 } from './share-release.repository.js';
 import {
+  dropoutAskingFeeBack,
+  feeAskedBackBy,
+  type PlanAt,
   type PlannedRelease,
   plannedReleases,
   programmeRowMissing,
@@ -136,6 +139,43 @@ export async function suspensionsCoveredAmong(
     suspensions
       .filter((_, index) => records[index]?.resolutionNotes === ENDED_MEANWHILE_NOTE)
       .map(({ enrollmentId }) => enrollmentId),
+  );
+}
+
+/**
+ * 006:T082 (SRS DEC-199): where the assessment's fee is asked back whole (`feeAskedBackBy`), whether
+ * the administration is still deciding its case; null where it is not. A read, no lock.
+ */
+export async function assessmentFeeReviewOf(
+  tx: Transaction,
+  enrollmentId: string,
+  reads: ReleaseReads = releaseReads,
+): Promise<'open' | 'settled' | null> {
+  const [one] = await releasesAmong(tx, [enrollmentId], reads);
+  if (one === undefined) return null;
+  const reason = feeAskedBackBy(one.facts);
+  const asked = one.cases.filter((found) => found.reason === reason);
+  if (asked.length === 0) return null;
+  return asked.some(({ status }) => status === 'open') ? 'open' : 'settled';
+}
+
+/**
+ * 006:T082 (SRS DEC-199; PR #188's first review, finding 1): whether a recitation teacher's dropout
+ * leaves the assessment's fee owed back with no case open on it: its case was closed while the student
+ * was recorded absent, so it showed nothing to give back, and the outcome says otherwise now. Never on
+ * the ijazah track, whose case shows the fee whatever the outcome (DEC-85). A read, no lock.
+ */
+export async function feeLeftByDropoutOf(
+  tx: Transaction,
+  enrollmentId: string,
+  reads: ReleaseReads = releaseReads,
+): Promise<boolean> {
+  const [one] = await releasesAmong(tx, [enrollmentId], reads);
+  if (one === undefined || one.facts.enrollment.track !== 'recitation') return false;
+  const dropout = dropoutAskingFeeBack(one.facts);
+  return (
+    dropout !== undefined &&
+    !one.cases.some(({ reason, status }) => reason === dropout && status === 'open')
   );
 }
 
@@ -308,13 +348,15 @@ export async function releasesAmong(
 /**
  * 004:T102 (L10-7, the third deep review): the admin home's card of the payouts: the written releases
  * neither marked nor cancelled (rule 94) that `payouts.mark` would pay now, by its own rule
- * (`withheldBy`), and when the oldest fell due. One withdrawn, or waiting for an open case, is no work
+ * (`withheldBy`), and when the oldest fell due. One withheld is no work
  * here: the case has its own count. No lock.
  */
 export async function readPayableReleaseQueue(
   tx: Transaction,
+  settings: SettingsReader,
   reads: ReleaseReads = releaseReads,
 ): Promise<{ readonly open: number; readonly oldestAt: Date | null }> {
+  const at: PlanAt = { windowHours: await windowHoursOf(settings), now: await clockTimestamp(tx) };
   let open = 0;
   let oldestAt: Date | null = null;
   let after: string | undefined;
@@ -328,7 +370,7 @@ export async function readPayableReleaseQueue(
     const factsOf = new Map(among.map(({ facts }) => [facts.enrollment.enrollmentId, facts]));
     for (const { enrollmentId, milestone, dueAt } of rows) {
       const facts = factsOf.get(enrollmentId);
-      if (facts !== undefined && withheldBy(facts, milestone) !== undefined) continue;
+      if (facts !== undefined && withheldBy(facts, milestone, at) !== undefined) continue;
       open += 1;
       if (oldestAt === null || dueAt < oldestAt) oldestAt = dueAt;
     }

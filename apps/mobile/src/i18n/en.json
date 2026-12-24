@@ -558,6 +558,8 @@
       "dateTime": "{date} · {time}",
       "inZone": "({city})",
       "range": "{start} – {end}",
+      "daysJoin": "{first}, {next}",
+      "daysLast": "{first} and {next}",
       "weeklySlot": "every {weekday} {time}",
       "zoneOf": "{city} time"
     },
@@ -841,6 +843,26 @@
         "title": "Your student is waiting for you",
         "titleFemale": "Your student is waiting for you"
       },
+      "makeup_proposed": {
+        "body": "A make-up session has no time yet. Choose it in the app before the deadline.",
+        "title": "Choose the time of your make-up session"
+      },
+      "makeup_booked": {
+        "body": "The date and the details are in the app.",
+        "title": "A make-up session is booked"
+      },
+      "session_time_changed": {
+        "body": "The session was postponed or cancelled. Open the app for the details.",
+        "title": "A change to one of your sessions"
+      },
+      "time_request_received": {
+        "body": "It is waiting for your answer. Open the app for the details.",
+        "title": "A request to change a weekly time"
+      },
+      "renewal_opened": {
+        "body": "Pay in the app before the deadline. Your weekly time stays reserved until then.",
+        "title": "Your renewal is open"
+      },
       "programme_offer_requested": {
         "body": "One of your students is waiting for your enrollment offer. Open the app for the details.",
         "title": "Time to send the offer"
@@ -1051,7 +1073,14 @@
         "ledeLate": "{gender, select, female {The Muallimah's offer is late. The administration is following up.} other {The Shaykh's offer is late. The administration is following up.}}",
         "reserved": "Your reserved times",
         "held": "Your times stay reserved until the offer arrives.",
-        "heldAgain": "{gender, select, female {Your times stay reserved until the offer arrives. If she does not send it in time, they are released and nothing is charged.} other {Your times stay reserved until the offer arrives. If he does not send it in time, they are released and nothing is charged.}}"
+        "heldAgain": "Your times stay reserved until the offer arrives. You pay nothing before it.",
+        "cancel": {
+          "action": "Cancel the request",
+          "title": "Cancel the request?",
+          "text": "Your weekly time becomes open to others. You have paid nothing for this request.",
+          "free": "This assessment still counts as one of your free assessments.",
+          "confirm": "Yes, cancel it"
+        }
       },
       "booking": {
         "assessmentAt": "Assessment session: {date} · {time}",
@@ -1156,6 +1185,10 @@
       },
       "booked": {
         "title": "Assessment booked"
+      },
+      "feeReview": {
+        "open": "The administration is reviewing the return of your assessment fee.",
+        "settled": "The administration has finished reviewing your assessment fee."
       }
     },
     "teacher": {
@@ -1374,7 +1407,9 @@
         "pending": "{old} → {new}. If there is no answer before {lapse}, it stays at its time.",
         "stays": "The session of {date} stays at its time, {time}.",
         "lapse": "If there is no answer before {lapse}, it stays at its time."
-      }
+      },
+      "tooLate": "The time to ask to move this session has passed.",
+      "weeklyLimit": "You have sent a move request this week. You can send another from {when}."
     },
     "dispute": {
       "form": {
@@ -1535,6 +1570,7 @@
         "stay": "Stay until {time} for your attendance to count if {role, select, teacher {{gender, select, female {the Muallimah does not join} other {the Shaykh does not join}}} other {the student does not join}}.",
         "counted": "Your attendance has been counted; you may leave.",
         "late": "The time to join ended at {time}, so your attendance will not count if {role, select, teacher {{gender, select, female {the Muallimah does not join} other {the Shaykh does not join}}} other {the student does not join}}.",
+        "mayNotCount": "You joined after the time to join, so this session may not be counted.",
         "leave": {
           "title": "Leave now?",
           "line": "{role, select, teacher {{gender, select, female {If you leave before {time} and the Muallimah then joins, you will be counted absent from this session.} other {If you leave before {time} and the Shaykh then joins, you will be counted absent from this session.}}} other {If you leave before {time} and the student does not join, your attendance will not count.}}",
@@ -2789,13 +2825,16 @@
       "refused": {
         "booked": "A make-up session is booked on it, so it cannot be deleted now.",
         "minimum": "It cannot be deleted: you need at least {count, plural, one {# make-up time} other {# make-up times}}. Add another first.",
-        "notFound": "This time no longer exists."
+        "notFound": "This time no longer exists.",
+        "forWeekly": "It cannot be deleted: one of your weekly slots needs make-up times at least as long as itself. Add another first."
       },
       "required": {
         "text": "A weekly slot cannot be added until you have the make-up times needed.",
-        "title": "Add your make-up times first"
+        "title": "Add your make-up times first",
+        "length": "For a {minutes}-minute time, first add make-up times at least that long."
       },
-      "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots."
+      "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots.",
+      "shortWarning": "You have a {minutes}-minute weekly slot and too few make-up times at least that long. Add make-up times of that length."
     },
     "packages": {
       "a11y": {

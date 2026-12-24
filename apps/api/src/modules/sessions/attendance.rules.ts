@@ -19,8 +19,9 @@
 // 5. The outcome by SRS §3.7.5's table as 004:T109 (DEC-189) amended it, the first line that holds:
 //    a. an outage window overlapping [start, end];
 //    b. together ⌈`attendanceThresholdPct` % × length⌉ seconds or more: `done`, whenever each entered;
-//    c. both entered in the join window and were together `minimumConnectionSeconds` or more: `done`,
-//       however short (the parties may dispute it, FR-DISPUTE-1);
+//    c. both entered by the moment of step 6 (004:T110, DEC-193: the join window and the wait after it,
+//       minute 15) and were together `minimumConnectionSeconds` or more: `done`, however short (the
+//       parties may dispute it, FR-DISPUTE-1);
 //    d. each alone: the teacher is present only when they entered in the join window and were still
 //       there `waitAfterWindowMinutes` after it closed (step 6). Teacher present: `student_no_show`,
 //       or `done` when the student was there then too. Else the student who joined (step 3) meets the
@@ -202,13 +203,18 @@ interface Participation {
   readonly union: Interval[];
   /** A connection of theirs began in the join window. */
   readonly entered: boolean;
+  /** T110: a connection of theirs began by the end of the wait after it (step 5c). */
+  readonly enteredToMeet: boolean;
   /** Entered, and connected for the minimum (step 3). */
   readonly joined: boolean;
   /** Entered, and still there when the wait after the window ended (steps 5d and 6). */
   readonly stayed: boolean;
 }
 
-/** The last second an entry counts, and the second one who is alone must still be there. */
+/**
+ * The last second an entry counts for one who is alone, and the second they must still be there, which
+ * is the last entry of two who meet (T110).
+ */
 function secondsOf(
   window: Pick<AttendanceWindow, 'startsAt' | 'endsAt'>,
   settings: Pick<AttendanceSettings, 'joinWindowMinutes' | 'waitAfterWindowMinutes'>,
@@ -248,10 +254,11 @@ function participationOf(
   };
   const connected = union(spans.map(intervalOf));
   const entered = spans.some((span) => span.start <= seconds.entry);
+  const enteredToMeet = spans.some((span) => span.start <= seconds.stay);
   const joined =
     entered && measureSeconds(clip(connected, joinBounds)) >= settings.minimumConnectionSeconds;
   const stayed = entered && thereAt(connected, seconds.stay, settings.minimumConnectionSeconds);
-  return { union: connected, entered, joined, stayed };
+  return { union: connected, entered, enteredToMeet, joined, stayed };
 }
 
 /**
@@ -314,16 +321,16 @@ export function connectedIntervals(
   return { teacher, student, together: clip(intersect(teacher, student), scheduled) };
 }
 
-/** Step 5c: both entered in the join window and were together for the minimum connection. */
+/** Step 5c: both entered by the end of the wait and were together for the minimum connection. */
 function met(
-  one: Pick<Participation, 'entered'>,
-  other: Pick<Participation, 'entered'>,
+  one: Pick<Participation, 'enteredToMeet'>,
+  other: Pick<Participation, 'enteredToMeet'>,
   simultaneousSeconds: number,
   settings: AttendanceSettings,
 ): boolean {
   return (
-    one.entered &&
-    other.entered &&
+    one.enteredToMeet &&
+    other.enteredToMeet &&
     simultaneousSeconds > 0 &&
     simultaneousSeconds >= settings.minimumConnectionSeconds
   );
@@ -343,14 +350,16 @@ function outcomeOf(
   return 'both_no_show';
 }
 
-/** T109: what the room tells a party who is alone in it, by the same rules as the evaluation. */
+/** T109, T110: what the room tells a party of their attendance, by the evaluation's own rules. */
 export interface AttendanceStanding {
-  /** The last instant an entry counts. */
+  /** The last instant an entry counts for a party who is alone. */
   readonly entryUntil: Date;
-  /** The instant a party who is alone must still be there. */
+  /** The instant a party who is alone must still be there; the last entry of two who meet (T110). */
   readonly stayUntil: Date;
   /** The caller entered by `entryUntil`. */
   readonly enteredInTime: boolean;
+  /** T110: the caller entered by `stayUntil`, so the session counts once they meet the other. */
+  readonly countsIfMet: boolean;
   /** The caller was still there at `stayUntil`; false until it comes. */
   readonly stayed: boolean;
   /** The two have been together long enough for the session to count (step 5c). */
@@ -383,6 +392,7 @@ export function attendanceStandingOf(
     entryUntil: instant(seconds.entry),
     stayUntil: instant(seconds.stay),
     enteredInTime: own.entered,
+    countsIfMet: own.enteredToMeet,
     stayed: upTo >= seconds.stay && own.stayed,
     met: met(own, other, together, settings),
   };

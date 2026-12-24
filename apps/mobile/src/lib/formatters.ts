@@ -247,6 +247,17 @@ export function formatWeekday(dayOfWeek: number, locale: Locale): string {
   );
 }
 
+/** The Arabic article, which a weekday's name carries: «الأحد». */
+const ARTICLE = /^ال/u;
+
+/**
+ * 002:T288: the name of a day after «كل يوم», without its article: «كل يوم أحد», "every Sunday".
+ */
+export function formatEachWeekday(dayOfWeek: number, locale: Locale): string {
+  const name = formatWeekday(dayOfWeek, locale);
+  return locale === 'ar' ? name.replace(ARTICLE, '') : name;
+}
+
 /**
  * A wall-clock time `HH:MM` that belongs to no zone, a slot's local start (T022), with the
  * locale's day period: «8:15 م», "8:15 PM". Read in UTC on one day, so no zone moves it.
@@ -338,6 +349,7 @@ export function useFormatters() {
         formatWeekdayDate(instant, timeZone, locale),
       time: (instant: string, timeZone: string) => formatTime(instant, timeZone, locale),
       weekday: (dayOfWeek: number) => formatWeekday(dayOfWeek, locale),
+      eachWeekday: (dayOfWeek: number) => formatEachWeekday(dayOfWeek, locale),
       wallClock: (time: string) => formatWallClock(time, locale),
     }),
     [locale],

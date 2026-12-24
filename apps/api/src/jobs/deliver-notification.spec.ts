@@ -26,7 +26,8 @@ import {
   type PushLanguage,
   type PushRecipient,
   type PushRenderer,
-  WAITING_PUSH_VALID_SETTING,
+  REMINDER_OFFSETS_SETTING,
+  WAITING_PUSH_VALID_SETTINGS,
 } from './deliver-notification.js';
 import { runOnceAndTwice } from './double-run.js';
 
@@ -79,7 +80,9 @@ function worldOf({
   kind = 'session_reminder',
   createdAt = NOW,
   startsAt = NOW,
+  offsets = [1440, 120, 15],
 }: {
+  offsets?: readonly number[];
   kind?: NotificationKind;
   createdAt?: Date;
   /** The session's start; null once it is no longer to be held. */
@@ -120,8 +123,10 @@ function worldOf({
     render,
     settings: {
       read: async (key, schema) => {
-        if (key !== WAITING_PUSH_VALID_SETTING) throw new Error(`unexpected setting ${key}`);
-        return schema.parse(10);
+        if (key === REMINDER_OFFSETS_SETTING) return schema.parse(offsets);
+        const [joinWindow, wait] = WAITING_PUSH_VALID_SETTINGS;
+        if (key !== joinWindow && key !== wait) throw new Error(`unexpected setting ${key}`);
+        return schema.parse(key === joinWindow ? 10 : 5);
       },
     },
     sessionStartOf: async (userId, sessionId) =>
@@ -158,6 +163,37 @@ describe('deliver-notification: one delivery (T005, FR-620, FR-621)', () => {
       { operation: 'deliver', args: [tablet, payload, message] },
     ]);
     expect(world.row.current.pushedAt).toEqual(NOW);
+  });
+
+  // 005:T053 (SRS DEC-200): the last reminder before a session is sent to wake the phone, and is worth
+  // nothing once it began; the earlier ones, and one with no session ahead, are sent as any other push.
+  it.each([
+    [15, 900],
+    [14, 840],
+    [16, undefined],
+    [120, undefined],
+    [0, undefined],
+    [-3, undefined],
+  ] as const)(
+    'a reminder %i minutes before its session is good for %s seconds',
+    async (m, left) => {
+      const world = worldOf({ startsAt: new Date(addMinutes(NOW, m)) });
+
+      await run(world);
+
+      const { validForSeconds } = world.deliveries()[0]?.args[2] as PushMessage;
+      expect(validForSeconds).toBe(left);
+    },
+  );
+
+  it('a reminder of a session no longer to be held, or with no offset set, is sent as any other', async () => {
+    for (const world of [
+      worldOf({ startsAt: null }),
+      worldOf({ startsAt: new Date(addMinutes(NOW, 5)), offsets: [] }),
+    ]) {
+      await run(world);
+      expect((world.deliveries()[0]?.args[2] as PushMessage).validForSeconds).toBeUndefined();
+    }
   });
 
   it('pushes in English to a user whose language is English', async () => {
@@ -331,11 +367,11 @@ describe('deliver-notification: a push that the other party waits (005:T052)', (
     world.deliveries().map(({ args }) => args[2] as PushMessage);
 
   // From the session's start, not from the push's own recording (the review of PR #187, 4): recorded at
-  // minute 7, 3 minutes are left of the 10.
+  // minute 12, 3 minutes are left of the 15 (004:T110; SRS DEC-193: the last entry that can hold it).
   it.each(['session_teacher_waiting', 'session_student_waiting'] as const)(
-    '%s is told to be sent at once and dropped once the join window ends',
+    '%s is told to be sent at once and dropped once minute 15 passes',
     async (kind) => {
-      const world = worldOf({ kind, startsAt: minutesAgo(7), createdAt: NOW });
+      const world = worldOf({ kind, startsAt: minutesAgo(12), createdAt: NOW });
       await run(world);
       const message = { title: `ar:${kind}:title`, body: `ar:${kind}:body`, validForSeconds: 180 };
       expect(sent(world)).toEqual([message, message]);
@@ -352,7 +388,7 @@ describe('deliver-notification: a push that the other party waits (005:T052)', (
   });
 
   it.each([
-    ['the window ended: in a retry or a re-send', minutesAgo(10)],
+    ['minute 15 passed: in a retry or a re-send', minutesAgo(15)],
     ['the session is no longer to be held', null],
   ])('is skipped once %s it would no longer be true', async (_name, startsAt) => {
     const world = worldOf({ kind: 'session_teacher_waiting', startsAt, createdAt: minutesAgo(1) });

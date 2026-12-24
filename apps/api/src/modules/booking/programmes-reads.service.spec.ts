@@ -803,7 +803,8 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
       kind: 'delivered',
       endsAt: new Date('2026-09-30T10:30:00Z'),
     }),
-    // 006:T079 (rule d): a paid assessment the student attended.
+    // 006:T079 (rule d): a paid assessment the student attended, with no dispute.
+    assessmentWaitsFor: async () => null,
     feeOnClose: async () => 'returns',
     lastExtendedAt: async () => null,
     namesOf: async (_tx, ids) => {
@@ -917,6 +918,14 @@ describe('programmes.queue (006:T018, FR-727)', () => {
     });
     const notHeld = await adminReads(ended.store).queue(tx, { filter: 'no_offer' });
     expect(notHeld.items[0]?.request).toMatchObject({ assessmentHeld: false });
+    // PR #187's third review, finding 2: its dispute open, nobody knows yet.
+    const disputed = adminStoreOf({
+      assessmentOutcome: async () => ({ kind: 'waiting' }),
+      assessmentWaitsFor: async () => 'ruling',
+    });
+    const { items } = await adminReads(disputed.store).queue(tx, { filter: 'no_offer' });
+    expect(items[0]?.request).toMatchObject({ assessmentDisputed: true });
+    expect(items[0]?.request).not.toHaveProperty('assessmentHeld');
     const stops = await adminReads(held.store).queue(tx, { filter: 'stop' });
     expect(stops.items[0]?.request).not.toHaveProperty('assessmentHeld');
   });
@@ -1068,10 +1077,33 @@ describe('programmes.get (006:T018, FR-727)', () => {
       assessmentOutcome: async () => ({ kind: 'ended', endsAt: new Date('2026-09-30T10:30:00Z') }),
     });
     expect((await adminReads(store).get(tx, ENROLLMENT)).assessmentHeld).toBe(false);
+    expect(await adminReads(store).get(tx, ENROLLMENT)).not.toHaveProperty('feeCaseOpen');
+    // PR #187's third review, its second follow-up: a case already open on the fee is said.
+    const { store: asked } = adminStoreOf({
+      viewOf: async () => closed,
+      assessmentOutcome: store.assessmentOutcome,
+      feeOnClose: async () => 'asked_back',
+    });
+    expect(await adminReads(asked).get(tx, ENROLLMENT)).toMatchObject({
+      assessmentHeld: false,
+      feeCaseOpen: true,
+    });
+    // PR #188's third review, finding 2: in the review queue, nobody knows yet whether it was held.
+    const { store: underReview } = adminStoreOf({
+      viewOf: async () => closed,
+      assessmentOutcome: store.assessmentOutcome,
+      assessmentWaitsFor: async () => 'review',
+      feeOnClose: async () => 'asked_back',
+    });
+    const waiting = await adminReads(underReview).get(tx, ENROLLMENT);
+    for (const key of ['assessmentHeld', 'assessmentDisputed', 'feeCaseOpen']) {
+      expect(waiting).not.toHaveProperty(key);
+    }
     const released = adminPaymentsOf({ assessmentReleased: async () => true });
     expect(await adminReads(store, released).get(tx, ENROLLMENT)).not.toHaveProperty(
       'assessmentHeld',
     );
+    expect(await adminReads(asked, released).get(tx, ENROLLMENT)).not.toHaveProperty('feeCaseOpen');
     const { store: open } = adminStoreOf();
     expect(await adminReads(open).get(tx, ENROLLMENT)).not.toHaveProperty('assessmentHeld');
   });
@@ -1287,6 +1319,36 @@ describe('programme.get’s assessment fee as paid (Q-h2)', () => {
       (await read(TEACHER, { payments: unprocessed, log })).assessmentPaid_piasters,
     ).toBeNull();
     expect(lines).toEqual([['info', LINE]]);
+  });
+});
+
+describe('programme.get’s fee under review (006:T082, SRS DEC-199)', () => {
+  const asked: string[] = [];
+  const payments = paymentsOf({
+    feeReviewOf: async (_tx, enrollmentId) => {
+      asked.push(enrollmentId);
+      return 'open';
+    },
+  });
+  const closed = (assessmentKind: ProgrammeView['assessmentKind']) =>
+    readStoreOf({ viewOf: async () => ({ ...VIEW, state: 'closed', assessmentKind }) });
+
+  it('answers the student of a closed programme whose assessment was paid', async () => {
+    asked.length = 0;
+    expect((await read(STUDENT, { store: closed('paid'), payments })).feeReview).toBe('open');
+    expect(asked).toEqual([ENROLLMENT]);
+  });
+
+  it('asks nothing for the teacher, a free assessment or a running programme', async () => {
+    asked.length = 0;
+    for (const answer of [
+      await read(TEACHER, { store: closed('paid'), payments }),
+      await read(STUDENT, { store: closed('free'), payments }),
+      await read(STUDENT, { payments }),
+    ]) {
+      expect(answer).not.toHaveProperty('feeReview');
+    }
+    expect(asked).toEqual([]);
   });
 });
 

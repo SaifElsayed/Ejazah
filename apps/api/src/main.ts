@@ -344,6 +344,8 @@ const enrollmentSide = booking.createEnrollmentSide({
   },
   // 006:T079 (SRS DEC-183): a ruling opens no case for a fee already refunded whole.
   feeStands: payments.assessmentFeeStandsOf,
+  // 006:T082 (SRS DEC-199): and opens one where the teacher's dropout left the fee owed, its case closed.
+  feeLeftByDropout: payments.feeLeftByDropoutOf,
 });
 // T003 of specs/005-certification: the teacher's signature, one service for `POST /uploads/signature`
 // and `teacher.signature.get` (R-411).
@@ -499,7 +501,8 @@ const services = {
     },
     // 005:T043, 004:T099: chat's blocks, read by the notes' edit and carried by a renewal (R-208).
     chatBlocks: chat.enrollmentChatBlocks,
-    // 005:T047: the push telling the student the offer arrived.
+    // 005:T047: the push telling the student the offer arrived; 005:T054: that a renewal the teacher
+    // turned on late is open.
     offerNotices: notificationWriter,
     // 006:T007 (FR-705, K-5; Q-A1 (a)): `programme.offer`, keyed, its amounts payments'.
     idempotency,
@@ -523,6 +526,8 @@ const services = {
       cardOf: payments.programmeCardOf,
       // B-MW lane h (Q-h2 / Q-h4 (a)): the paid assessment's fee as paid.
       assessmentPaidOf: payments.assessmentPaidOf,
+      // 006:T082: whether the administration is reviewing the return of the assessment's fee.
+      feeReviewOf: payments.assessmentFeeReviewOf,
       // 006:T067, T073: whether the gateway charges the student's currency, itself or in pounds.
       chargeable: payments.chargeableCurrencyOf(ports.payment),
     },
@@ -795,6 +800,8 @@ const adminModuleServices = createAdminServices({
   openRequestsRefreeze: {
     refreeze: (tx, credentialId) => ijazahRequests.refreeze(tx, credentialId),
   },
+  // 004:T111 (SRS DEC-194): a make-up and a cancelled session told after an administrator's act.
+  sessionNotices: notificationWriter,
   log,
   // B39 (the notes under T059 and T064; the owner's decision of 2026-11-11): the kernel's idempotency,
   // keyed on the administrator kind's transaction (`runOn`), for `disputes.revise`,

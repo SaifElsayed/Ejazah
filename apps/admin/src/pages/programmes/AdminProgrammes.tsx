@@ -113,6 +113,11 @@ export function AdminProgrammes() {
             <Badge label={t('admin.programme.row.assessmentNotHeld')} tone="warning" />
           </span>
         ) : null}
+        {request.assessmentDisputed === true ? (
+          <span className="self-start">
+            <Badge label={t('admin.programme.row.assessmentDisputed')} tone="warning" />
+          </span>
+        ) : null}
         {row.payeeVerifiedNow === null ? null : (
           <span className="self-start">
             <Badge

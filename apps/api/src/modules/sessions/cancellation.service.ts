@@ -94,8 +94,14 @@
 //   THE NOTICE, THE WEEK AND THE SWITCH. A request is refused `CANCELLATION_EXPIRED` later than
 //   `move_request_notice_hours` before the session (the start included); `CONFLICT` `weekly_limit`
 //   once the party sent `move_requests_per_week` on the enrollment in the rolling week before, a
-//   refused one counted (`cancellation-request-counts.repository.ts`); `CONFLICT` `feature_off` while
+//   refused one counted (`cancellation-request-counts.repository.ts`), and (004:T114) one that lapsed
+//   with no answer not; `CONFLICT` `feature_off` while
 //   `move_request_enabled` is 0 (requests sent before go on); the reason is optional, kept when sent.
+//   THE TIME TO ANSWER (004:T114, SRS DEC-197). The sending takes `move_request_answer_hours` on top
+//   of the notice, and an earlier new time named on it starts no earlier than both together
+//   (`move-request.ts`). `moveOptions` answers why none may be sent, in the request's own order, and
+//   when the week lets another; while a request is pending on the session it lists the times the
+//   student accepts the teacher's request with, under the acceptance's lead, and gives no such reason.
 //   THE LAPSE. `move-request-deadline.ts`: `move_request_notice_hours` before the earlier of the
 //   session's time and the new time. An answer at or after it is refused `CANCELLATION_EXPIRED`.
 //   THE ACCEPTANCE. In one transaction under «cancellation accepted»'s locks, widened to
@@ -142,10 +148,11 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import { bindToTransaction, type LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
+import { moveRequestAnswerHours } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { keptMakeupTimesOf, type MakeupTimeRow } from '../catalog/index.js';
 import { sessionPartiesOf } from '../identity/index.js';
-import { partyRequestsSince } from './cancellation-request-counts.repository.js';
+import { type PartyRequest, partyRequestsSince } from './cancellation-request-counts.repository.js';
 import {
   answerRequest,
   type CancellationRequestRow,
@@ -179,6 +186,7 @@ import {
 } from './makeup-options.js';
 import { moveRequestLapsesAt } from './move-request-deadline.js';
 import {
+  MOVE_REQUEST_ANSWER_SETTING,
   MOVE_REQUEST_EARLIEST_LEAD_SETTING,
   MOVE_REQUEST_NOTICE_SETTING,
   MOVE_REQUESTS_PER_WEEK_SETTING,
@@ -187,7 +195,10 @@ import {
   moveRequestOn,
   moveRequestsPerWeek,
   moveWindowOf,
+  nextRequestAt,
+  type SendingHours,
   sendableAt,
+  sendingLeadHours,
   weekOpensAt,
 } from './move-request.js';
 import { offeredLine, type RemedyOffer, windowsAt } from './remedy-offer.service.js';
@@ -260,7 +271,7 @@ export interface CancellationStore {
     enrollmentId: string,
     userId: string,
     since: Date,
-  ): Promise<number>;
+  ): Promise<readonly PartyRequest[]>;
   /** T004's writer of `session_events` rows. */
   recordEvents(tx: Transaction, events: readonly SessionEventRecord[]): Promise<void>;
 }
@@ -492,6 +503,39 @@ export function createCancellationServices({
   /** 004:T090: the notice, read at each decision. */
   const notice = () => settings.read(MOVE_REQUEST_NOTICE_SETTING, moveRequestHours);
 
+  /** T114: the notice and the answering time, read at each sending. */
+  async function sendingHours(): Promise<SendingHours> {
+    const [noticeHours, answerHours] = await Promise.all([
+      notice(),
+      settings.read(MOVE_REQUEST_ANSWER_SETTING, moveRequestAnswerHours),
+    ]);
+    return { noticeHours, answerHours };
+  }
+
+  /** T114: when `userId` may send another request on `session`'s enrollment; null for now. */
+  async function nextRequestOf(
+    tx: Transaction,
+    session: PartySessionRow,
+    userId: string,
+    at: Date,
+    limits: { readonly perWeek: number; readonly noticeHours: number },
+  ): Promise<Date | null> {
+    const sent = await store.partyRequestsSince(tx, session.enrollmentId, userId, weekOpensAt(at));
+    return nextRequestAt(
+      sent.map(({ status, createdAt, sessionStartsAt, requested }) => ({
+        status,
+        createdAt,
+        lapsesAt: moveRequestLapsesAt(
+          sessionStartsAt,
+          requestedStartOf(requested),
+          limits.noticeHours,
+        ),
+      })),
+      at,
+      limits.perWeek,
+    );
+  }
+
   /**
    * Under the locks: the session read again, the other gender refused as a nonexistent session;
    * answers the session and the database's clock read after them. Each path then refuses in its
@@ -526,13 +570,18 @@ export function createCancellationServices({
 
   /**
    * 004:T090: the free occurrences a move of `session` may take, picked at `pickedAt` (this file's
-   * head, THE NEW TIME), the held time of `exceptRequestId` left out; on the caller's locks.
+   * head, THE NEW TIME), the held time of `exceptRequestId` left out; on the caller's locks. T114:
+   * `sending` the notice and the answering time an earlier one leaves on the sending; none on an
+   * acceptance.
    */
   async function freeMovesOf(
     tx: Transaction,
     session: PartySessionRow,
     pickedAt: Date,
-    exceptRequestId?: string,
+    {
+      sending,
+      exceptRequestId,
+    }: { readonly sending?: SendingHours; readonly exceptRequestId?: string },
   ): Promise<readonly MakeupOccurrence[]> {
     const [makeupLeadHours, horizonDays, earliestLeadHours, previousEndsAt] = await Promise.all([
       settings.read(MAKEUP_LEAD_SETTING, wholeHours),
@@ -554,7 +603,10 @@ export function createCancellationServices({
           pickedAt,
           sessionStartsAt: session.startsAt,
           previousEndsAt,
-          earliestLeadHours,
+          earliestLeadHours:
+            sending === undefined
+              ? earliestLeadHours
+              : sendingLeadHours({ earliestLeadHours, ...sending }),
         }),
     );
   }
@@ -713,8 +765,9 @@ export function createCancellationServices({
           notScheduled(session, log, ids);
           if (!(await moveRequestOn(settings))) throw moveConflict(log, ids, 'feature_off');
           const named = namedByRole(namedTimeOf(asked), session.studentUserId === userId, log, ids);
-          const noticeHours = await notice();
-          if (!sendableAt(session.startsAt, at, noticeHours)) {
+          const hours = await sendingHours();
+          const { noticeHours } = hours;
+          if (!sendableAt(session.startsAt, at, hours)) {
             throw refusal(log, ids, 'CANCELLATION_EXPIRED', 'too_late');
           }
           if (pending !== null) {
@@ -726,12 +779,11 @@ export function createCancellationServices({
               { details: [{ path: 'requestId', code: pending }] },
             );
           }
-          const [perWeek, sent] = await Promise.all([
-            settings.read(MOVE_REQUESTS_PER_WEEK_SETTING, moveRequestsPerWeek),
-            store.partyRequestsSince(tx, session.enrollmentId, userId, weekOpensAt(at)),
-          ]);
-          if (sent >= perWeek) throw moveConflict(log, ids, 'weekly_limit');
-          const free = await freeMovesOf(tx, session, at);
+          const perWeek = await settings.read(MOVE_REQUESTS_PER_WEEK_SETTING, moveRequestsPerWeek);
+          if ((await nextRequestOf(tx, session, userId, at, { perWeek, noticeHours })) !== null) {
+            throw moveConflict(log, ids, 'weekly_limit');
+          }
+          const free = await freeMovesOf(tx, session, at, { sending: hours });
           if (free.length === 0) throw moveConflict(log, ids, 'no_makeup_time');
           const chosen = named === null ? null : chosenAmong(free, named, log, ids);
           let requestId: string;
@@ -839,7 +891,7 @@ export function createCancellationServices({
             await store.answerRequest(tx, requestId, status, at);
           } else if (named !== null) {
             // 004:T090: the teacher's request; the student's pick among the times free now.
-            const free = await freeMovesOf(tx, session, at, request.id);
+            const free = await freeMovesOf(tx, session, at, { exceptRequestId: request.id });
             if (free.length === 0) throw moveConflict(log, ids, 'no_makeup_time');
             const chosen = chosenAmong(free, named, log, ids);
             await store.answerRequest(tx, requestId, status, at, requestedOf(chosen));
@@ -896,17 +948,29 @@ export function createCancellationServices({
       transactions.run(async (tx) => {
         const { session, at } = await decidable(tx, sessionId, log, { sessionId, userId });
         // The sheet's line reads the two numbers (`move_request_notice_hours`, the week's count).
-        const [noticeHours, perWeek] = await Promise.all([
-          notice(),
+        const [hours, perWeek] = await Promise.all([
+          sendingHours(),
           settings.read(MOVE_REQUESTS_PER_WEEK_SETTING, moveRequestsPerWeek),
         ]);
-        const numbers = { noticeHours, perWeek };
-        if (session.status !== 'scheduled' || !(await moveRequestOn(settings))) {
-          return { available: false, options: [], ...numbers };
+        const { noticeHours } = hours;
+        // The sheet's line says how long before the session a request is sent: both together.
+        const numbers = { noticeHours: noticeHours + hours.answerHours, perWeek };
+        const none = { available: false, options: [], ...numbers };
+        if (session.status !== 'scheduled') return none;
+        if (!(await moveRequestOn(settings))) return { ...none, unavailable: 'feature_off' };
+        // T114: a pending request is answered, not sent: its times under the acceptance's lead.
+        const answering = (await store.pendingRequestOf(tx, session.id)) !== null;
+        if (!answering) {
+          if (!sendableAt(session.startsAt, at, hours)) return { ...none, unavailable: 'too_late' };
+          const next = await nextRequestOf(tx, session, userId, at, { perWeek, noticeHours });
+          if (next !== null) {
+            return { ...none, unavailable: 'weekly_limit', nextRequestAt: next.toISOString() };
+          }
         }
-        const free = await freeMovesOf(tx, session, at);
+        const free = await freeMovesOf(tx, session, at, answering ? {} : { sending: hours });
+        if (free.length === 0) return { ...none, unavailable: 'no_makeup_time' };
         return {
-          available: free.length > 0,
+          available: true,
           // The teacher reads whether one is free, never the student's other times.
           options: session.studentUserId === userId ? free.map(optionOf) : [],
           ...numbers,

@@ -19,12 +19,19 @@
 // the make-up's `scheduled_start_at`, never counted from the remedy's offer: `RULING_FINAL`, cause
 // `makeup_started`. Example: a session Mon 18:00–18:45 with its make-up booked Wed 20:00 is revisable
 // until Wed 20:00; with the make-up on Fri, until Thu 18:45.
-import { addHours } from '@ijazah/time';
+//
+// 004:T113 (SRS DEC-196): and until `ruling_revision_hours` (24) after the ruling where that is later,
+// however late it was given, by `ruling-revision-window.ts`: past the dispute window only while the
+// enrollment runs (`enrollment_ended`) and no share that counts the session was released
+// (`share_released`). Example: ruled on Fri 12:00, the same session is revisable until Sat 12:00.
+import { finalCause, type FinalCause, type RevisionHours } from './ruling-revision-window.js';
 
 /** A dispute of the session as the rule reads it. */
 export interface RevisedDispute {
   readonly id: string;
   readonly status: 'open' | 'resolved' | 'dismissed';
+  /** T113: the ruling's instant, which a revision never moves. */
+  readonly resolvedAt?: Date | null;
 }
 
 /** What the rule reads of the session and its disputes. */
@@ -37,13 +44,16 @@ export interface RevisableRuling {
   readonly scheduledEndAt: Date;
   /** 003:T131: the session's make-up's start; null while none is booked. */
   readonly makeupStartsAt: Date | null;
+  /** T113 (`ChangeableOutcome`): absent where the caller does not know them. */
+  readonly enrollmentRunning?: boolean;
+  readonly shareReleased?: boolean;
 }
 
 /** Why a revision is refused. */
 export type RevisionRefusal =
   | { readonly code: 'SESSION_UNDER_REVIEW' }
   | { readonly code: 'DISPUTE_OPEN' }
-  | { readonly code: 'RULING_FINAL'; readonly cause: 'window_closed' | 'makeup_started' }
+  | { readonly code: 'RULING_FINAL'; readonly cause: FinalCause }
   | { readonly code: 'RULING_SUPERSEDED' };
 
 const UNDER_REVIEW: ReadonlySet<string> = new Set(['under_threshold', 'provider_outage']);
@@ -51,7 +61,7 @@ const UNDER_REVIEW: ReadonlySet<string> = new Set(['under_threshold', 'provider_
 /** The revision's refusal at `now`, or null when it is admitted (this file's head). */
 export function revisionRefusal(
   ruling: RevisableRuling,
-  { now, disputeWindowHours }: { readonly now: Date; readonly disputeWindowHours: number },
+  window: RevisionHours & { readonly now: Date },
 ): RevisionRefusal | null {
   if (UNDER_REVIEW.has(ruling.status)) return { code: 'SESSION_UNDER_REVIEW' };
   if (
@@ -61,11 +71,8 @@ export function revisionRefusal(
   ) {
     return { code: 'DISPUTE_OPEN' };
   }
-  const closesAt = new Date(addHours(ruling.scheduledEndAt, disputeWindowHours));
-  if (now.getTime() >= closesAt.getTime()) return { code: 'RULING_FINAL', cause: 'window_closed' };
-  if (ruling.makeupStartsAt !== null && now.getTime() >= ruling.makeupStartsAt.getTime()) {
-    return { code: 'RULING_FINAL', cause: 'makeup_started' };
-  }
+  const cause = finalCause({ ...ruling, ruledAt: ruling.dispute.resolvedAt ?? null }, window);
+  if (cause !== null) return { code: 'RULING_FINAL', cause };
   const later = ruling.disputes.some(
     ({ id, status }) => id > ruling.dispute.id && status === 'resolved',
   );

@@ -83,6 +83,8 @@ const SEEDED: Record<string, unknown> = {
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   session_evaluation_delay_minutes: 2,

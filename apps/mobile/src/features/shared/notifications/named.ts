@@ -128,6 +128,13 @@ export function useRowWords(item: NotificationItem, zone: string, now: Date): Ro
               }),
       };
     }
+    // 005:T053: the session by its other party and its own time.
+    case 'makeup_proposed':
+    case 'makeup_booked':
+    case 'session_time_changed':
+      return session === undefined
+        ? fixed
+        : { title: fixed.title, body: withName(dated(session.startsAt)) };
     case 'cancellation_requested': {
       if (move === undefined) return fixed;
       const line = t('notifications.centre.named.move.line', {
@@ -180,7 +187,7 @@ export function useRowWords(item: NotificationItem, zone: string, now: Date): Ro
             ? t('notifications.items.paymentConfirmed.body', {
                 subject,
                 sessions,
-                weekday: format.weekday(weekdayIn(first, zone)),
+                weekday: format.eachWeekday(weekdayIn(first, zone)),
                 time: format.time(first, zone),
                 date: format.date(first, zone),
               })
@@ -188,8 +195,12 @@ export function useRowWords(item: NotificationItem, zone: string, now: Date): Ro
       };
     }
     case 'payment_failed':
+    // 005:T054: paid before its own end, as the offer.
+    case 'renewal_opened':
       return { title: fixed.title, body: payLine() };
     case 'payment_expired':
+    // 005:T054: who sent the request; its times are on the page it opens.
+    case 'time_request_received':
       return { title: fixed.title, body: withName(subject) };
     case 'programme_offer_received':
       return {

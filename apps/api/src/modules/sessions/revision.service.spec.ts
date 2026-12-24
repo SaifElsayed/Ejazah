@@ -9,15 +9,17 @@
 // `outcome_corrected` row. Each refusal is logged once and writes nothing. Over the real tables:
 // `tests/db-integrity/ruling-revision.spec.ts`.
 import type { SessionStatus } from '@ijazah/contracts';
+import { addHours } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import type { SessionDisputeRow } from '../moderation/index.js';
+import type { EnrollmentCase, SessionDisputeRow } from '../moderation/index.js';
 import type { AdminOutcomeWrite } from './admin-outcome.service.js';
 import { createRevisions, type RevisionStore } from './revision.service.js';
+import type { ReleasedShare } from './ruling-revision.port.js';
 
 const tx = {} as Transaction;
 const ADMIN = '0199d0a0-0000-7000-8000-0000000000a1';
@@ -66,6 +68,10 @@ const disputeRow = (
   resolvedAt: status === 'resolved' ? new Date('2026-11-08T12:00:00Z') : null,
 });
 
+/** 004:T113: a ruling given two days after the session's dispute window. */
+const LATE_RULING = new Date('2026-11-13T12:00:00Z');
+const lateRow = { ...disputeRow(DISPUTE, 'resolved'), resolvedAt: LATE_RULING };
+
 interface World {
   readonly status?: SessionStatus;
   readonly disputes?: readonly SessionDisputeRow[];
@@ -73,13 +79,23 @@ interface World {
   readonly makeupStartsAt?: Date | null;
   /** 003:T131: the session's make-ups and its remedy, as the withdrawal reads them. */
   readonly makeups?: readonly { id: string; status: string; scheduledStartAt: Date }[];
-  readonly remedy?: { id: string; status: 'booked' | 'proposed' | 'held' | 'lapsed' } | null;
+  readonly remedy?: {
+    id: string;
+    status: 'booked' | 'proposed' | 'held' | 'lapsed' | 'refund_case';
+    caseId?: string;
+  } | null;
+  /** 004:T113: the enrollment's compensation cases, and how many other remedies its case holds. */
+  readonly cases?: readonly EnrollmentCase[];
+  readonly othersInCase?: number;
   /** PR #164 r1 Major 1: the kind of the session's latest lapse event. */
   readonly lastLapse?: 'remedy_lapsed' | 'remedy_lapsed_by_ruling' | null;
   readonly now?: Date;
   readonly enrollmentStatus?: 'confirmed' | 'cancelled';
   readonly replay?: unknown;
   readonly session?: boolean;
+  /** 004:T113: the enrollment's releases; undefined where payments' port is not handed in. */
+  readonly releases?: readonly ReleasedShare[];
+  readonly adminSettledAt?: Date | null;
 }
 
 function world({
@@ -89,10 +105,14 @@ function world({
   makeups = [],
   remedy = null,
   lastLapse = null,
+  cases = [],
+  othersInCase = 0,
   now = INSIDE,
   enrollmentStatus = 'confirmed',
   replay,
   session = true,
+  releases,
+  adminSettledAt = null,
 }: World = {}) {
   const journal: string[] = [];
   const logged: { fields: Record<string, unknown>; message: string }[] = [];
@@ -114,6 +134,7 @@ function world({
           }
         : null,
     revisionsOf: async () => [],
+    adminSettledAtOf: async () => adminSettledAt,
     lockSessions: async (_tx, ids) => {
       journal.push(`lock sessions ${ids.join(',')}`);
     },
@@ -127,7 +148,7 @@ function world({
     },
     withdrawal: {
       makeupsOf: async () => makeups,
-      remedyStateOf: async () => remedy,
+      remedyStateOf: async () => (remedy === null ? null : { caseId: null, ...remedy }),
       withdrawMakeup: async (_tx, id) => {
         journal.push(`withdraw ${id}`);
         return true;
@@ -150,6 +171,12 @@ function world({
           `events ${events.map(({ kind, sessionId }) => `${kind}:${sessionId ?? ''}`).join(',')}`,
         );
       },
+      casesOf: async () => cases,
+      remediesOfCase: async () => othersInCase,
+      closeCase: async (_tx, caseId, { status: closed, resolution, note, adminId }) => {
+        journal.push(`close case ${caseId} ${closed} ${resolution} ${adminId} ${note}`);
+        return now;
+      },
     },
     writeOutcome: async (_tx, write) => {
       journal.push(`write ${write.from}->${write.outcome} ${write.event.kind}`);
@@ -158,6 +185,7 @@ function world({
   };
   const settings: SettingsReader = {
     read: async (key) => {
+      if (releases !== undefined && key === 'ruling_revision_hours') return 24 as never;
       expect(key).toBe('dispute_window_hours');
       return 72 as never;
     },
@@ -196,6 +224,16 @@ function world({
     } as unknown as Parameters<typeof createRevisions>[0]['log'],
     clock: async () => now,
     store,
+    ...(releases === undefined
+      ? {}
+      : {
+          releases: {
+            releasesOf: async (_tx, ids) => {
+              expect(ids).toEqual([ENROLLMENT]);
+              return releases;
+            },
+          },
+        }),
   });
   return { service, journal, logged, written };
 }
@@ -458,11 +496,63 @@ describe('sessions.review.revise (FR-439)', () => {
   });
 });
 
+// 004:T113 (SRS DEC-196): the procedure and the panel's button by one function.
+describe('a ruling corrected for 24 hours, however late it was given (004:T113)', () => {
+  const after = (hours: number) => new Date(addHours(LATE_RULING, hours));
+  const paid = { dueAt: LATE_RULING, markedAt: LATE_RULING };
+  const revised = async (of: World) => {
+    const { service, written } = world({ disputes: [lateRow], ...of });
+    const view = await service.revisionView(tx, lateRow);
+    const refused = await service.reviseRuling(tx, ADMIN, REVISE).then(
+      () => undefined,
+      (error: DomainError) => error.details?.[0]?.code,
+    );
+    expect(view.revisable).toBe(refused === undefined);
+    expect(written).toHaveLength(refused === undefined ? 1 : 0);
+    return refused ?? view.revisableUntil;
+  };
+
+  it('is revised, and says until when, until 24 hours after the ruling', async () => {
+    expect(await revised({ now: after(1), releases: [] })).toEqual(after(24));
+    expect(await revised({ now: after(24), releases: [] })).toBe('window_closed');
+  });
+
+  it('is refused once the enrollment runs no longer, or a share counting the session was paid', async () => {
+    const now = after(1);
+    expect(await revised({ now, releases: [], enrollmentStatus: 'cancelled' })).toBe(
+      'enrollment_ended',
+    );
+    expect(await revised({ now, releases: [paid] })).toBe('share_released');
+    // Written and not paid yet, or due before this session's window closed: neither counts.
+    expect(await revised({ now, releases: [{ ...paid, markedAt: null }] })).toEqual(after(24));
+    expect(await revised({ now, releases: [{ ...paid, dueAt: END }] })).toEqual(after(24));
+  });
+
+  it('keeps the dispute window alone where the releases cannot be asked', async () => {
+    expect(await revised({ now: after(1) })).toBe('window_closed');
+  });
+
+  it('corrects an outcome an administrator settled, for as long, by its last settlement', async () => {
+    const corrected = async (now: Date, adminSettledAt: Date | null) => {
+      const { service } = world({ disputes: [], now, adminSettledAt, releases: [] });
+      return service.correctOutcome(tx, ADMIN, CORRECT).then(
+        () => 'corrected',
+        (error: DomainError) => error.details?.[0]?.code,
+      );
+    };
+    expect(await corrected(after(23), LATE_RULING)).toBe('corrected');
+    expect(await corrected(after(24), LATE_RULING)).toBe('window_closed');
+    // One the evaluation settled, no administrator: the dispute window alone.
+    expect(await corrected(after(1), null)).toBe('window_closed');
+  });
+});
+
 describe('disputes.get’s revisable (T059)', () => {
   it('reads the one rule with no lock: revisable inside the window, not past it', async () => {
     const inside = world();
     expect(await inside.service.revisionView(tx, disputeRow(DISPUTE, 'resolved'))).toEqual({
       revisable: true,
+      revisableUntil: PAST,
       revisions: [],
     });
     expect(inside.journal).toEqual([]);
@@ -596,6 +686,74 @@ describe('a correction that leaves nothing owed (003:T131)', () => {
   });
 });
 
+// 004:T113 (SRS DEC-196; PR #188's first review, finding 3): the make-up went to a case the system opened
+// for want of a time, then the ruling is corrected to one that owes nothing.
+describe('a make-up in a case the system opened, once nothing is owed (004:T113)', () => {
+  const CASE = '0199d0a0-0000-7000-8000-0000000000f1';
+  const caseOf = (reason: string, status: EnrollmentCase['status'] = 'open'): EnrollmentCase => ({
+    caseId: CASE,
+    reason,
+    status,
+    createdAt: new Date('2026-11-08T13:00:00Z'),
+  });
+  const inCase = { id: REMEDY, status: 'refund_case' as const, caseId: CASE };
+  const moves = (journal: readonly string[]) =>
+    journal.filter((line) => /^(lapse|events remedy|close case)/.test(line));
+  const LAPSED = [`lapse ${REMEDY} from refund_case`, `events remedy_lapsed_by_ruling:${SESSION}`];
+  const dismissed = (note: string) => `close case ${CASE} dismissed null ${ADMIN} ${note}`;
+
+  it.each(['no_free_makeup_time', 'makeup_refused'])(
+    'a revision lapses the remedy and dismisses the %s case with its own reason, one info line',
+    async (reason) => {
+      const { service, journal, logged } = world({ remedy: inCase, cases: [caseOf(reason)] });
+      await service.reviseRuling(tx, ADMIN, REVISE);
+      expect(moves(journal)).toEqual([...LAPSED, dismissed(REVISE.reason)]);
+      // PR #188's second review, finding 1: that case may have been the one to decide the assessment's fee.
+      expect(journal).toContain(`fee case ${ENROLLMENT}`);
+      expect(logged).toContainEqual({
+        fields: { caseId: CASE, sessionId: SESSION, action: 'case_dismissed_by_ruling' },
+        message: 'A ruling dismissed the case of a make-up no longer owed',
+      });
+    },
+  );
+
+  it('a correction does the same', async () => {
+    const { service, journal } = world({
+      disputes: [],
+      remedy: inCase,
+      cases: [caseOf('no_free_makeup_time')],
+    });
+    await service.correctOutcome(tx, ADMIN, { ...CORRECT, outcome: 'done' });
+    expect(moves(journal)).toEqual([...LAPSED, dismissed(CORRECT.reason)]);
+    expect(journal).toContain(`fee case ${ENROLLMENT}`);
+  });
+
+  it('the case stays open while another make-up is in it', async () => {
+    const { service, journal } = world({
+      remedy: inCase,
+      cases: [caseOf('no_free_makeup_time')],
+      othersInCase: 1,
+    });
+    await service.reviseRuling(tx, ADMIN, REVISE);
+    expect(moves(journal)).toEqual(LAPSED);
+    expect(journal).not.toContain(`fee case ${ENROLLMENT}`);
+  });
+
+  it.each([
+    ['already decided', caseOf('no_free_makeup_time', 'resolved'), REVISE],
+    ['opened by an administrator', caseOf('admin_opened_for_student'), REVISE],
+    [
+      'whose session is still owed',
+      caseOf('no_free_makeup_time'),
+      { ...REVISE, outcome: 'both_no_show' as const },
+    ],
+  ] as const)('a case %s is left as it is, the remedy with it', async (_name, one, input) => {
+    const { service, journal } = world({ remedy: inCase, cases: [one] });
+    await service.reviseRuling(tx, ADMIN, input);
+    expect(moves(journal)).toEqual([]);
+  });
+});
+
 // PR #164 r1 Major 1 (FR-MAKEUP-1: what is owed follows the final outcome; FR-DISPUTE-7 as amended):
 // a revision or a correction owing the session again brings back a remedy an earlier ruling lapsed,
 // `held` for the sweep's offer; an end's or a deletion's lapse is never revived.
@@ -645,14 +803,15 @@ describe('a revision or a correction owing again after a ruling’s lapse (PR #1
     },
   );
 
-  it('changes nothing on an open remedy', async () => {
-    const { service, journal } = world({
-      status: 'done',
-      remedy: { id: REMEDY, status: 'proposed' },
-      lastLapse: 'remedy_lapsed_by_ruling',
-    });
-    await service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'teacher_no_show' });
-    expect(moves(journal)).toEqual([]);
+  // 004:T113 (SRS DEC-196): a whole choice window from the ruling, a revision's and a correction's.
+  it('holds a proposed remedy for a whole new choice window, revision and correction', async () => {
+    const remedy = { id: REMEDY, status: 'proposed' as const };
+    const revised = world({ status: 'both_no_show', remedy });
+    await revised.service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'teacher_no_show' });
+    expect(moves(revised.journal)).toEqual([`hold ${REMEDY}`]);
+    const corrected = world({ status: 'teacher_no_show', disputes: [], remedy });
+    await corrected.service.correctOutcome(tx, ADMIN, CORRECT);
+    expect(moves(corrected.journal)).toEqual([`hold ${REMEDY}`]);
   });
 });
 

@@ -71,6 +71,8 @@ const SETTINGS: Readonly<Record<string, number>> = {
   attendance_wait_minutes: 5,
   early_join_lead_minutes: 15,
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   slot_release_buffer_weeks: 0,
   first_session_lead_hours: 24,
 };

@@ -216,6 +216,7 @@ import {
   type DeleteProgrammeCard,
   endProgramme,
   type AssessmentFeeStandsOf,
+  assessmentWaitsForOf,
   feeOnCloseOf,
   noProgrammeCardYet,
   type ProgrammeCloseDependencies,
@@ -350,6 +351,7 @@ import {
 // 006:T028 amended (B-FA lane r2): the renewal switch per enrollment, and its teacher read.
 import { createRenewalSwitch } from './renewal-switch.service.js';
 import { type MonthTrace, monthTraceOf, notRenewedAmong } from './renewals.repository.js';
+import type { ProgrammeNotices } from './programme-notices.js';
 import {
   assessmentQuoted,
   freezeOffer,
@@ -998,8 +1000,11 @@ export interface ProgrammeServiceDependencies {
   readonly feeKept?: AssessmentFeeKeptOf;
   /** 005:T043, 004:T099: chat's blocks, handed in by `main.ts`; none bound, none read. */
   readonly chatBlocks?: ChatBlocks;
-  /** 005:T047: the notifications module's writer, handed in by `main.ts`; none bound, none told. */
-  readonly offerNotices?: OfferNotices & AwaitedOfferNotices;
+  /**
+   * 005:T047: the notifications module's writer, handed in by `main.ts`; none bound, none told.
+   * 005:T054: also of a renewal opened by the late turn-on.
+   */
+  readonly offerNotices?: OfferNotices & AwaitedOfferNotices & ProgrammeNotices;
   /** 005:T043: whether the pair's notes may still be edited, stood in by a spec. */
   readonly notesClosed?: NotesClosed;
   /** 006:T008: the cancellation's reads and the programme's own end, stood in by a spec. */
@@ -1118,6 +1123,7 @@ export function createProgrammeServices(
     ...(dependencies.quotes === undefined ? {} : { quotes: dependencies.quotes }),
     // 004:T099: the late turn-on carries the chat's blocks, as the sweep does.
     ...(dependencies.chatBlocks === undefined ? {} : { chatBlocks: dependencies.chatBlocks }),
+    notices: dependencies.offerNotices,
   });
   const renewalSwitch = createRenewalSwitch({ idempotency: dependencies.idempotency, renewals });
   return {
@@ -1886,6 +1892,9 @@ function isActiveTeacher(standing: Awaited<ReturnType<typeof readStanding>>): bo
 // (006:T015, PR #158 r2 Follow-up 1, Q-8 (a)) `payment_processing` while a programme order of the
 // enrollment is payable, or paid and not yet processed by the confirm step (payments'
 // `checkoutOrdersAmong`, handed in as `orders`, its rows locked after the enrollment's).
+// 006:T083 (SRS DEC-199): `offer_late` while the offer is awaited past its due instant, to one who paid
+// the assessment's fee: the cancellation keeps it, the report of the late offer gives it back. One with
+// nothing paid cancels at any time; a carried fee is then free for another package (T080).
 // `enrollment` to both parties after the commit.
 //
 // THE WINDOWS' STEP (R-508's step 1, for T015's `advance-programmes`). One programme in a transaction
@@ -1917,6 +1926,8 @@ export interface ProgrammeCancelStore {
     enrollmentId: string,
     answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
+  /** 006:T083: the latest `no_offer` extension, which moves the offer's due instant. */
+  lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
 }
 
 export const programmeCancelStore: ProgrammeCancelStore = {
@@ -1924,6 +1935,7 @@ export const programmeCancelStore: ProgrammeCancelStore = {
   lockProgramme: (tx, enrollmentId) => lockRows(tx, 'programmes', [enrollmentId]),
   lockEnrollment: (tx, enrollmentId) => lockRows(tx, 'enrollments', [enrollmentId]),
   assessmentOutcome: assessmentOutcomeHeld,
+  lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
 };
 
 /** The states the student may cancel in: before any payment of the rest. */
@@ -1974,8 +1986,19 @@ export function cancelProgramme(
       if (basis.kind !== 'delivered' && basis.kind !== 'booked') {
         throw refused('assessment_not_settled');
       }
+      const at = await (dependencies.clock ?? clockTimestamp)(tx);
+      if (facts.state === 'awaiting_offer' && facts.assessmentKind === 'paid') {
+        const window = offerWindowOf(
+          basis,
+          await store.lastExtendedAt(tx, facts.enrollmentId),
+          await readOfferTiming(dependencies.settings),
+        );
+        // Late as `programme.reportLateOffer` reads it.
+        if (window.delivered && at.getTime() > window.offerDueAt.getTime()) {
+          throw refused('offer_late');
+        }
+      }
       if (dependencies.orders !== undefined) {
-        const at = await (dependencies.clock ?? clockTimestamp)(tx);
         if (orderPending(await dependencies.orders(tx, [facts.enrollmentId], at), facts)) {
           throw refused('payment_processing');
         }
@@ -3172,6 +3195,14 @@ export interface ProgrammeReadPayments {
    * one where the composition root hands none in.
    */
   readonly chargeable?: (currency: Currency) => boolean;
+  /**
+   * 006:T082 (SRS DEC-199): payments' `assessmentFeeReviewOf`: the case that asks for the assessment's
+   * fee back whole, still `open` or `settled`; null for none. Unbound, nothing is said.
+   */
+  readonly feeReviewOf?: (
+    tx: Transaction,
+    enrollmentId: string,
+  ) => Promise<'open' | 'settled' | null>;
 }
 
 /** What `programme.get` reads of booking's rows and the owners' entries; stood in by a spec. */
@@ -3609,7 +3640,7 @@ function monthNotChargeable(
 
 const isoOrNull = (at: Date | null): string | null => (at === null ? null : at.toISOString());
 
-/** §3.14 (SRS DEC-114): the hours before `payBy` the student's reminder line shows from (12). */
+/** §3.14 (SRS DEC-114): the hours before `payBy` the student's reminder line shows from (24). */
 export const PROGRAMME_PAY_REMINDER_HOURS_SETTING = 'programme_pay_reminder_hours';
 
 /**
@@ -3754,7 +3785,7 @@ export async function readProgramme(
     readonly earlyDays: number;
     /** 006:T020: `programme_stop_request_days` (7), read before the transaction. */
     readonly stopDays: number;
-    /** 006:T019: `programme_pay_reminder_hours` (12, DEC-114), read before the transaction. */
+    /** 006:T019: `programme_pay_reminder_hours` (24, DEC-200), read before the transaction. */
     readonly reminderHours: number;
     /** B-P4 round 2 (Q-B2 (a)); 006:T079: the offer's settings, read before the transaction. */
     readonly offerTiming: OfferTiming;
@@ -3805,14 +3836,14 @@ export async function readProgramme(
   // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the teacher's two fields, never read for the student.
   const isTeacher = userId === view.teacherUserId;
   // 006:T080: before the offer, the fee it will take off: one refunded since the booking is none.
-  const feeOf = feeEnrollmentOf(
+  const priced =
     view.state === 'awaiting_offer'
       ? {
           ...view,
           feeFrom: await carriedFeeNow(tx, view, dependencies.feeKept, store.unusedFeesOf),
         }
-      : view,
-  );
+      : view;
+  const feeOf = feeEnrollmentOf(priced);
   // 006:T049 (SRS DEC-140; FR-796 as amended, FR-801): one read for the notes both parties see and
   // for the offer form's prefill, whatever the assessment was.
   const notes = await store.pairNotesOf(tx, notesPairOf(view));
@@ -3878,8 +3909,13 @@ export async function readProgramme(
   const mayBookAgain = async () =>
     (await dependencies.bookAgainOpen?.(tx, { teacherUserId, track })) ?? false;
   const bookAgainOpen = offerLapsed && (await mayBookAgain());
-  // 006:T080 (SRS DEC-186): said while the offer may still be left unpaid, and once it was.
-  const unpaid = !isTeacher && (offerLapsed || view.state === 'offered');
+  // 006:T080 (SRS DEC-186): said while the offer may still be left unpaid, and once it was; 006:T083:
+  // and while it is awaited with nothing paid, which the student may cancel.
+  const unpaid =
+    !isTeacher &&
+    (offerLapsed ||
+      view.state === 'offered' ||
+      (view.state === 'awaiting_offer' && view.assessmentKind === 'none'));
   const feeCarries =
     unpaid &&
     feeOf !== null &&
@@ -3887,8 +3923,14 @@ export async function readProgramme(
       ? bookAgainOpen &&
         (await carriedFeeOf(tx, view, dependencies.feeKept, store.unusedFeesOf)) === feeOf
       : ((await dependencies.feeKept?.(tx, feeOf)) ?? false) && (await mayBookAgain()));
+  // 006:T082 (SRS DEC-199): asked only of a closed programme whose assessment was paid.
+  const feeReview =
+    !isTeacher && view.state === 'closed' && view.assessmentKind === 'paid'
+      ? ((await payments.feeReviewOf?.(tx, enrollmentId)) ?? null)
+      : null;
   return {
     state: view.state,
+    ...(feeReview === null ? {} : { feeReview }),
     offerDueAt: isoOrNull(view.offerDueAt),
     ...(view.offerClosesAt === null ? {} : { offerClosesAt: view.offerClosesAt.toISOString() }),
     // 006:T079 (SRS DEC-183): the student's report of a late offer, by the procedure's own rule.
@@ -3952,7 +3994,7 @@ export async function readProgramme(
     // 006:T073: so a quoted assessment's fee is 0 to him in every state. 006:T080: an earlier one's fee
     // that this package carries is read as its own.
     assessmentPaid_piasters:
-      feeOf !== null && !(isTeacher && (await assessmentQuoted(tx, dependencies.quotes, view)))
+      feeOf !== null && !(isTeacher && (await assessmentQuoted(tx, dependencies.quotes, priced)))
         ? await assessmentPaidRead(tx, feeOf, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,
@@ -4131,6 +4173,8 @@ export interface ProgrammeAdminReadStore {
     enrollmentId: string,
     answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
+  /** 006:T079: what the assessment waits for, a dispute's ruling or its review, if anything. */
+  readonly assessmentWaitsFor: typeof assessmentWaitsForOf;
   /** 006:T079: the decision's own rule of the fee, and the latest `no_offer` extension. */
   readonly feeOnClose: typeof feeOnCloseOf;
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
@@ -4166,6 +4210,7 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   pausedPage,
   programmesAmong: queuedProgrammesAmong,
   assessmentOutcome: assessmentOutcomeHeld,
+  assessmentWaitsFor: assessmentWaitsForOf,
   feeOnClose: feeOnCloseOf,
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   namesOf: displayNamesOf,
@@ -4189,10 +4234,14 @@ const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
 /** 006:T079 (SRS DEC-183): what an open `no_offer` item's decision rests on. */
 type OpenNoOffer = Pick<ProgrammeRequestItem, 'offerStillOpen' | 'feeOnClose'>;
 
-/** An item as the administrator's reads show it; `assessmentHeld` on a `no_offer` one only. */
+/** Whether the assessment was held, or that its dispute is open; neither on a package without one, nor
+ *  while the assessment waits in the review queue. */
+type AssessmentKnown = Pick<ProgrammeRequestItem, 'assessmentHeld' | 'assessmentDisputed'>;
+
+/** An item as the administrator's reads show it; what is known of the assessment on a `no_offer` one. */
 function requestItemOf(
   item: ProgrammeRequestView,
-  assessmentHeld: boolean | undefined,
+  known: AssessmentKnown,
   /** 006:T079: the open item's, read by the programme's page only. */
   open?: OpenNoOffer,
 ): ProgrammeRequestItem {
@@ -4203,7 +4252,7 @@ function requestItemOf(
     status: item.status,
     createdAt: item.createdAt.toISOString(),
     ...(item.decidedAt === null ? {} : { decidedAt: item.decidedAt.toISOString() }),
-    ...(item.kind === 'no_offer' && assessmentHeld !== undefined ? { assessmentHeld } : {}),
+    ...(item.kind === 'no_offer' ? known : {}),
     ...(item.reportedAt === null ? {} : { reportedAt: item.reportedAt.toISOString() }),
     ...(item.kind === 'no_offer' && item.status === 'open' ? open : {}),
   };
@@ -4235,14 +4284,18 @@ export function createProgrammeAdminReads(dependencies: {
   const renewals =
     dependencies.renewals ??
     createRenewals({ settings: dependencies.settings, payee: payments.payee });
-  /** Whether the assessment was held; undefined on a package booked again, which has none (FR-761). */
-  const held = async (
+  /** What is known of the assessment; nothing on a package booked again, which has none (FR-761). */
+  const known = async (
     tx: Transaction,
     { enrollmentId, assessmentKind }: Pick<ProgrammeView, 'enrollmentId' | 'assessmentKind'>,
-  ): Promise<boolean | undefined> => {
-    if (assessmentKind === 'none') return undefined;
+  ): Promise<AssessmentKnown> => {
+    if (assessmentKind === 'none') return {};
     const answerHours = await answerHoursOf(dependencies.settings);
-    return (await store.assessmentOutcome(tx, enrollmentId, answerHours)).kind === 'delivered';
+    const { kind } = await store.assessmentOutcome(tx, enrollmentId, answerHours);
+    if (kind === 'delivered') return { assessmentHeld: true };
+    const waitsFor = await store.assessmentWaitsFor(tx, enrollmentId);
+    if (waitsFor === 'ruling') return { assessmentDisputed: true };
+    return waitsFor === 'review' ? {} : { assessmentHeld: false };
   };
   const nameIn = (names: ReadonlyMap<string, string>, userId: string) => ({
     displayName: names.get(userId) ?? '',
@@ -4316,7 +4369,7 @@ export function createProgrammeAdminReads(dependencies: {
       // Bounded by the page: one read each where the item's kind needs it.
       const items: ProgrammesQueueOutput['items'] = [];
       for (const { programme, item } of shown) {
-        const assessmentHeld = item?.kind === 'no_offer' ? await held(tx, programme) : undefined;
+        const assessment = item?.kind === 'no_offer' ? await known(tx, programme) : {};
         const payeeVerifiedNow =
           item?.kind === 'pay_blocked'
             ? !(await payments.payee.unverifiedInLiveMode(tx, programme.teacherUserId))
@@ -4327,7 +4380,7 @@ export function createProgrammeAdminReads(dependencies: {
           student: nameIn(names, programme.studentUserId),
           state: programme.state,
           pausedSince: isoOrNull(programme.pausedAt),
-          request: item === undefined ? null : requestItemOf(item, assessmentHeld),
+          request: item === undefined ? null : requestItemOf(item, assessment),
           payeeVerifiedNow,
         });
       }
@@ -4345,10 +4398,10 @@ export function createProgrammeAdminReads(dependencies: {
       const requests = await store.requestsOf(tx, enrollmentId);
       const orders = await payments.ordersOf(tx, enrollmentId);
       const month = await payments.monthOrders(tx, enrollmentId, view.monthsPaid + 1, at);
-      const assessmentHeld =
+      const outcome =
         requests.some(({ kind }) => kind === 'no_offer') || view.state === 'closed'
-          ? await held(tx, view)
-          : undefined;
+          ? await known(tx, view)
+          : {};
       const openNoOffer = requests.some(
         ({ kind, status }) => kind === 'no_offer' && status === 'open',
       )
@@ -4356,6 +4409,10 @@ export function createProgrammeAdminReads(dependencies: {
         : undefined;
       const unreleased =
         view.state === 'closed' && !(await payments.assessmentReleased(tx, enrollmentId));
+      const feeCaseOpen =
+        unreleased &&
+        outcome.assessmentHeld === false &&
+        (await store.feeOnClose(tx, view, payments.feeStands)) === 'asked_back';
       const names = await store.namesOf(tx, [view.studentUserId, view.teacherUserId]);
       // B-FA lane x (Q-a1): the assessment's lines, in turn on the one transaction.
       const assessment = await store.assessmentOf(tx, enrollmentId);
@@ -4403,10 +4460,11 @@ export function createProgrammeAdminReads(dependencies: {
           trace.renewalOpenedAt === null ? await renewals.notOpenedOf(tx, enrollmentId) : null,
         weeklyTimeReleasedAt: isoOrNull(trace.weeklyTimeReleasedAt),
         orders: orders.map(orderItemOf),
-        requests: requests.map((item) => requestItemOf(item, assessmentHeld, openNoOffer)),
+        requests: requests.map((item) => requestItemOf(item, outcome, openNoOffer)),
         // Whether a card is saved, never a card detail (Q-9 (a), SC-707).
         cardSaved: month.cardSaved === true,
-        ...(unreleased && assessmentHeld !== undefined ? { assessmentHeld } : {}),
+        ...(unreleased ? outcome : {}),
+        ...(feeCaseOpen ? { feeCaseOpen } : {}),
         assessmentKind: view.assessmentKind,
         ...(feeFrom === null ? {} : { feeFromEnrollmentId: feeFrom }),
         ...(feeTakenBy === null ? {} : { feeTakenByEnrollmentId: feeTakenBy }),

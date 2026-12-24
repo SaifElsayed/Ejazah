@@ -41,6 +41,7 @@ import {
   type AssessmentProgramme,
   type DiscoverySurface,
   discoverySurface,
+  withWorldSetting,
 } from './discovery-world.js';
 import {
   type Direction,
@@ -266,9 +267,12 @@ export const sessionsAssessmentNotHeldAttacks: readonly SessionProcedureAttacks[
           surface.assessmentProgramme(direction.requester),
           surface.movePair(direction.requester),
         ]);
-        const { options: times } = await other.student.caller.sessions.cancellation.moveOptions({
-          sessionId: other.sessions.later,
-        });
+        // 004:T114: the week's count raised, since the pair's other attacks sent its requests.
+        const { options: times } = await withWorldSetting('move_requests_per_week', 1_000, () =>
+          other.student.caller.sessions.cancellation.moveOptions({
+            sessionId: other.sessions.later,
+          }),
+        );
         const [foreign] = times;
         if (foreign === undefined) throw new Error('the other teacher offers no make-up time');
         const { makeupTimeId, localDate } = foreign;

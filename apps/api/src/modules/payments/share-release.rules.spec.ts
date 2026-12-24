@@ -1986,6 +1986,39 @@ describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
     });
   });
 
+  // 006:T082 (SRS DEC-199): with nothing paid but the assessment its fee goes back whole, so nothing of
+  // it is left to release, by the rules or by an excuse.
+  it('006:T082: releases nothing of an assessment whose fee goes back, and admits no excused release', () => {
+    const ended = (outcome: 'done' | 'student_no_show') => {
+      const one = dropout({
+        orders: [RECITATION_ASSESSMENT],
+        status: 'cancelled',
+        cancellationReason: 'admin',
+        delivered: 1,
+        caseReasons: ['teacher_ended'],
+      });
+      return {
+        ...one,
+        sessions: one.sessions.map((session) =>
+          session.sequenceNumber === 1 ? { ...session, outcome } : session,
+        ),
+      };
+    };
+    const at = { windowHours: 48, now: new Date('2027-12-01T00:00:00Z') };
+    for (const outcome of ['done', 'student_no_show'] as const) {
+      expect(plannedReleases(ended(outcome), at)).toEqual([]);
+    }
+    expect(excusedCapOf(ended('done'))).toEqual({
+      cause: 'capped',
+      cap_piasters: piasters(0),
+      addition_piasters: piasters(0),
+      sessions: 0,
+    });
+    expect(excusedCapOf(ended('student_no_show'))).toMatchObject({
+      cap_piasters: piasters(21_000),
+    });
+  });
+
   it('red first: refuses the ijazah track, and a recitation enrollment not closed as a teacher’s dropout', () => {
     expect(
       excusedCapOf(
@@ -2400,6 +2433,7 @@ describe('003:T147 the excused release’s cap is of the price before the discou
 });
 
 describe('003:T120 a written release that is not to be paid now (DEC-85)', () => {
+  const PLAN = { windowHours: WINDOW, now: LATER };
   const left = facts({
     track: 'ijazah_track',
     status: 'cancelled',
@@ -2408,14 +2442,19 @@ describe('003:T120 a written release that is not to be paid now (DEC-85)', () =>
   });
 
   it('the teacher left the ijazah programme: withdrawn, whether or not its case is open', () => {
-    expect(withheldBy(left, 'ijazah_half')).toBe('withdrawn');
-    expect(withheldBy({ ...left, caseOpen: true }, 'ijazah_half')).toBe('withdrawn');
+    expect(withheldBy(left, 'ijazah_half', PLAN)).toBe('withdrawn');
+    expect(withheldBy({ ...left, caseOpen: true }, 'ijazah_half', PLAN)).toBe('withdrawn');
   });
 
   it('a matter open on the enrollment: it waits for the case', () => {
-    const running = facts({ track: 'ijazah_track', status: 'confirmed', caseOpen: true });
-    expect(withheldBy(running, 'ijazah_half')).toBe('waits_for_case');
-    expect(withheldBy({ ...running, caseOpen: false }, 'ijazah_half')).toBeUndefined();
+    const running = facts({
+      track: 'ijazah_track',
+      status: 'confirmed',
+      sessions: sessionsWith(5),
+      caseOpen: true,
+    });
+    expect(withheldBy(running, 'ijazah_half', PLAN)).toBe('waits_for_case');
+    expect(withheldBy({ ...running, caseOpen: false }, 'ijazah_half', PLAN)).toBeUndefined();
   });
 
   it('an end that covered the programme’s suspension is a dropout too, another end is not', () => {
@@ -2425,18 +2464,56 @@ describe('003:T120 a written release that is not to be paid now (DEC-85)', () =>
       cancellationReason: 'admin',
     });
     const covered = { ...input, caseReasons: ['admin_ended'], coversSuspension: true };
-    expect(withheldBy(covered, 'ijazah_half')).toBe('withdrawn');
-    expect(withheldBy({ ...covered, coversSuspension: false }, 'ijazah_half')).toBeUndefined();
+    expect(withheldBy(covered, 'ijazah_half', PLAN)).toBe('withdrawn');
+    expect(
+      withheldBy({ ...covered, coversSuspension: false }, 'ijazah_half', PLAN),
+    ).toBeUndefined();
   });
 
   it('a close on the student’s fault withholds nothing once its case is settled', () => {
     expect(
-      withheldBy({ ...left, caseReasons: ['student_complaint_ended'] }, 'ijazah_half'),
+      withheldBy({ ...left, caseReasons: ['student_complaint_ended'] }, 'ijazah_half', PLAN),
     ).toBeUndefined();
   });
 
   it('never the excused release, the administrator’s own decision on an open case (FR-762)', () => {
     const excused = facts({ status: 'cancelled', caseReasons: ['teacher_ended'], caseOpen: true });
-    expect(withheldBy(excused, 'dropout_excused')).toBeUndefined();
+    expect(withheldBy(excused, 'dropout_excused', PLAN)).toBeUndefined();
+  });
+
+  // 004:T113 (PR #188's first review, finding 2): written on a ruling, then the ruling corrected.
+  describe('the half once a corrected ruling leaves fewer than half of the sessions (SRS DEC-196)', () => {
+    const running = (sessions: readonly ReleaseSession[]) =>
+      facts({ track: 'ijazah_track', status: 'confirmed', sessions });
+    const fifth = (outcome: string) =>
+      sessionsWith(4).map((one) => (one.sequenceNumber === 5 ? { ...one, outcome } : one));
+
+    it.each([
+      ['held', 'done', undefined],
+      ['corrected to nobody', 'both_no_show', 'half_not_reached'],
+      ['corrected to the student’s absence', 'student_no_show', 'half_not_reached'],
+    ] as const)('the fifth of ten %s: %s, %s', (_name, outcome, withheld) => {
+      expect(withheldBy(running(fifth(outcome)), 'ijazah_half', PLAN)).toBe(withheld);
+    });
+
+    it('reached again by a later session, it waits for that one’s dispute window', () => {
+      const again = fifth('both_no_show').map((one) =>
+        one.sequenceNumber === 6 ? { ...one, outcome: 'done' } : one,
+      );
+      const windowEnds = new Date(windowAfter(6));
+      const on = (now: Date) =>
+        withheldBy(running(again), 'ijazah_half', { windowHours: WINDOW, now });
+      expect(on(new Date(addMinutes(windowEnds, -1)))).toBe('half_not_reached');
+      expect(on(windowEnds)).toBeUndefined();
+    });
+
+    it('holds the half alone, and only while the enrollment runs: its end takes the half off', () => {
+      const short = fifth('both_no_show');
+      expect(withheldBy(running(short), 'ijazah_end', PLAN)).toBeUndefined();
+      for (const status of ['completed', 'cancelled'] as const) {
+        const over = facts({ track: 'ijazah_track', status, sessions: short });
+        expect(withheldBy(over, 'ijazah_half', PLAN)).toBeUndefined();
+      }
+    });
   });
 });

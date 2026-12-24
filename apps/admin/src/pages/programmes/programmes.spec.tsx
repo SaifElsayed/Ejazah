@@ -169,6 +169,14 @@ describe('the programmes queue (FR-727)', () => {
             reason: 'المعلم سافر',
           }),
         }),
+        rowOf('no_offer', {
+          enrollmentId: '0193a6f0-0000-7000-8000-0000000000e9',
+          student: { displayName: 'سعاد كمال' },
+          request: requestOf('no_offer', {
+            requestId: '0193a6f0-0000-7000-8000-0000000000f9',
+            assessmentDisputed: true,
+          }),
+        }),
       ],
     });
     await inBothLocales(
@@ -185,6 +193,11 @@ describe('the programmes queue (FR-727)', () => {
           recorded.getByText(t('admin.programme.row.recordedReason', { reason: 'المعلم سافر' })),
         ).toBeTruthy();
         expect(recorded.queryByText(t('admin.programme.row.assessmentNotHeld'))).toBeNull();
+        expect(recorded.queryByText(t('admin.programme.row.assessmentDisputed'))).toBeNull();
+        // PR #187's third review, finding 2: under dispute, its own badge.
+        const disputed = await rowNamed('سعاد كمال');
+        expect(disputed.getByText(t('admin.programme.row.assessmentDisputed'))).toBeTruthy();
+        expect(disputed.queryByText(t('admin.programme.row.assessmentNotHeld'))).toBeNull();
       },
     );
   });

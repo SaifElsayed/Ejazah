@@ -5,8 +5,8 @@
 //
 // 004:T090 (SRS DEC-132; FR-456 to FR-459, FR-495 as amended, FR-515; the owner's decisions of
 // 2026-12-09 to 2026-12-12): the request is «طلب نقل حلقة واحدة». The control is shown while
-// `useCancellationRequestShown` says so and the switch is on (`useMoveRequestOn`), disabled with «لا
-// توجد مواعيد تعويض متاحة الآن» while `moveOptions` answers no free time. Its sheet: the student picks
+// `useCancellationRequestShown` says so and the switch is on (`useMoveRequestOn`), disabled with why
+// (`useMoveUnavailable`, T114) while `moveOptions` answers that none may be sent. Its sheet: the student picks
 // the new time from the teacher's free make-up times (`MakeupOptionPicker`, the remedy's list), «القديم»
 // and «الجديد» drawn once one is picked; the teacher's names none. The line says what follows and the
 // notice and weekly count the server answers. One key per opening and per pick, kept for that pick's
@@ -49,7 +49,7 @@ import {
   useRequestCancellation,
 } from '../cancellation-request';
 import { makeupOptionId } from '../makeup-option';
-import { useMoveOptions, useMoveRequestOn } from '../move-request';
+import { useMoveOptions, useMoveRequestOn, useMoveUnavailable } from '../move-request';
 import { MakeupOptionPicker } from './MakeupOptionPicker';
 
 /** Which role the panel is viewed as: the student names the new time, the teacher never. */
@@ -304,7 +304,7 @@ function RequestControl({ session, viewer, viewerZone, gender }: Viewing) {
   const [opening, setOpening] = useState<Opening | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
-  const unavailable = options.data?.available === false;
+  const unavailable = useMoveUnavailable()(options.data, viewerZone);
   const picks = viewer === 'student';
   const close = () => {
     setOpening(null);
@@ -336,13 +336,13 @@ function RequestControl({ session, viewer, viewerZone, gender }: Viewing) {
         label={t('session.cancellation.request')}
         variant="secondary"
         layout="block"
-        disabled={unavailable}
+        disabled={unavailable !== undefined}
         onPress={() => {
           setFailure(undefined);
           setOpening({ key: Crypto.randomUUID() });
         }}
       />
-      {unavailable ? <Note>{t('session.cancellation.unavailable')}</Note> : null}
+      {unavailable === undefined ? null : <Note>{unavailable}</Note>}
       {opening === null ? null : (
         <Sheet open onClose={close} title={t('session.cancellation.request')}>
           <View style={{ gap: tokens.space['3'] }}>

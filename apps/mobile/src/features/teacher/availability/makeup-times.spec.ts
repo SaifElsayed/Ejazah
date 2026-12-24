@@ -14,6 +14,8 @@ import {
   makeupTimesInWeek,
   makeupTimesMissing,
   makeupTimesRequired,
+  slotRefusal,
+  weeklyLengthShort,
 } from './makeup-times';
 
 function time(id: string, dayOfWeek: number, startTimeLocal: string): MakeupTime {
@@ -72,6 +74,32 @@ describe('makeupTimesRequired', () => {
   });
 });
 
+// 003:T156 (SRS DEC-195).
+describe('slotRefusal over the make-up times', () => {
+  it('names the length the time was saved with', () => {
+    expect(slotRefusal(conflict('makeup_times_required'), 60)).toEqual({
+      key: 'teacher.makeupTimes.required.length',
+      values: { minutes: 60 },
+    });
+  });
+});
+
+describe('weeklyLengthShort', () => {
+  const of = (id: string, durationMinutes: 30 | 45 | 60) => ({
+    ...time(id, 3, '20:00'),
+    durationMinutes,
+  });
+  const open = (durationMinutes: 30 | 45 | 60, isActive = true) => ({ durationMinutes, isActive });
+
+  it('is the longest open weekly time with too few make-up times as long as itself', () => {
+    const kept = { times: [of('01', 60), of('02', 45), of('03', 30)], minimum: 2 };
+    expect(weeklyLengthShort([open(30), open(45)], kept)).toBeUndefined();
+    expect(weeklyLengthShort([open(45), open(60)], kept)).toBe(60);
+    expect(weeklyLengthShort([open(60, false)], kept)).toBeUndefined();
+    expect(weeklyLengthShort([open(45), open(60)], { ...kept, times: [of('03', 30)] })).toBe(60);
+  });
+});
+
 describe('makeupCreateRefusal', () => {
   it('says SLOT_OVERLAP in its words and any other failure as the generic one', () => {
     expect(makeupCreateRefusal(apiError('SLOT_OVERLAP'))).toEqual({
@@ -101,6 +129,13 @@ describe('makeupDeleteRefusal', () => {
     });
     expect(makeupDeleteRefusal(apiError('NOT_FOUND'), 2)).toEqual({
       key: 'teacher.makeupTimes.refused.notFound',
+    });
+  });
+
+  // 003:T156.
+  it('says the weekly time that needs it', () => {
+    expect(makeupDeleteRefusal(conflict('makeup_times_for_weekly'), 2)).toEqual({
+      key: 'teacher.makeupTimes.refused.forWeekly',
     });
   });
 

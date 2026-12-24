@@ -19,6 +19,12 @@
 //
 // 006:T079 (SRS DEC-183): the teacher's two of an awaited offer open the offer's page, which leaves for
 // the enrollment once there is no offer to write.
+//
+// 005:T053 (SRS DEC-194): the three of a make-up and of a changed time open the session they name: the
+// one a make-up is owed for, where it is chosen; the make-up booked; the session postponed or cancelled.
+//
+// 005:T054 (SRS DEC-201): a request to change a weekly time opens its enrollment for the role that must
+// answer it, the teacher's on a page of its own; an opened renewal its new enrollment, as the offer's.
 import type { NotificationItem } from '@ijazah/contracts';
 
 import type { IconName } from '../../../design/primitives';
@@ -29,7 +35,7 @@ export interface KindWords {
   readonly body: MessageKey;
   readonly icon: IconName;
   readonly tone: 'success' | 'warning';
-  readonly opens: 'session' | 'enrollment' | 'failedPayment' | 'offer' | 'nothing';
+  readonly opens: 'session' | 'enrollment' | 'failedPayment' | 'offer' | 'timeRequest' | 'nothing';
 }
 
 const KINDS: Readonly<Record<string, KindWords>> = {
@@ -110,6 +116,41 @@ const KINDS: Readonly<Record<string, KindWords>> = {
     tone: 'warning',
     opens: 'offer',
   },
+  makeup_proposed: {
+    title: 'notifications.push.makeup_proposed.title',
+    body: 'notifications.push.makeup_proposed.body',
+    icon: 'calendar',
+    tone: 'warning',
+    opens: 'session',
+  },
+  makeup_booked: {
+    title: 'notifications.push.makeup_booked.title',
+    body: 'notifications.push.makeup_booked.body',
+    icon: 'calendar',
+    tone: 'success',
+    opens: 'session',
+  },
+  session_time_changed: {
+    title: 'notifications.push.session_time_changed.title',
+    body: 'notifications.push.session_time_changed.body',
+    icon: 'calendar',
+    tone: 'warning',
+    opens: 'session',
+  },
+  time_request_received: {
+    title: 'notifications.push.time_request_received.title',
+    body: 'notifications.push.time_request_received.body',
+    icon: 'calendar',
+    tone: 'warning',
+    opens: 'timeRequest',
+  },
+  renewal_opened: {
+    title: 'notifications.push.renewal_opened.title',
+    body: 'notifications.push.renewal_opened.body',
+    icon: 'credit-card',
+    tone: 'warning',
+    opens: 'enrollment',
+  },
 };
 
 const OTHER: KindWords = {
@@ -133,6 +174,8 @@ export interface NotificationTargets {
   readonly failedPayment?: string;
   /** 006:T079: the teacher's, the offer to write, taking `enrollmentId`. */
   readonly offer?: string;
+  /** 005:T054: the teacher's, the enrollment a request is on, taking `enrollmentId`. */
+  readonly timeRequest?: string;
 }
 
 /** `from` on the failed payment's page: opened from a notification, maybe long after. */
@@ -161,7 +204,14 @@ export function targetOf(
     return { pathname: targets.offer, params: { enrollmentId: item.enrollmentId } };
   }
   if (
-    (opens === 'enrollment' || opens === 'failedPayment') &&
+    opens === 'timeRequest' &&
+    item.enrollmentId !== undefined &&
+    targets.timeRequest !== undefined
+  ) {
+    return { pathname: targets.timeRequest, params: { enrollmentId: item.enrollmentId } };
+  }
+  if (
+    (opens === 'enrollment' || opens === 'failedPayment' || opens === 'timeRequest') &&
     item.enrollmentId !== undefined &&
     targets.enrollment !== undefined
   ) {

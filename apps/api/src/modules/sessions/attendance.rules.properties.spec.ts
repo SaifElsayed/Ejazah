@@ -208,6 +208,10 @@ describe('evaluateAttendance: properties (R-305)', () => {
           const teacher = attendanceStandingOf(events, window, settings, TEACHER, at(LENGTH));
           const student = attendanceStandingOf(events, window, settings, STUDENT, at(LENGTH));
           expect(teacher.met).toBe(student.met);
+          // T110: who entered in the window entered by the later minute too, and only two such meet.
+          for (const each of [teacher, student]) {
+            if (each.enteredInTime || each.met) expect(each.countsIfMet).toBe(true);
+          }
           if (teacher.met || (teacher.stayed && student.stayed)) expect(outcome).toBe('done');
           if (outcome === 'student_no_show') expect(teacher.stayed && !teacher.met).toBe(true);
           if (outcome === 'teacher_no_show' || outcome === 'both_no_show') {

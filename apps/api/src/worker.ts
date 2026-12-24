@@ -428,7 +428,15 @@ const jobs: readonly Job[] = [
   // The remedies' sweep (T028 of specs/004-sessions, FR-462 to FR-464), every minute: each session owed
   // a make-up offered its remedy once its outcome is final, frozen remedies offered again, and the
   // completion check, which an open student_suspended or admin_cancellation case holds (Q3 (a)).
-  advanceRemedies({ database, settings, enrollments: enrollmentSide, completion, log }),
+  // 004:T111 (SRS DEC-194): each make-up offered or booked by it is told.
+  advanceRemedies({
+    database,
+    settings,
+    enrollments: enrollmentSide,
+    completion,
+    notices: notificationWriter,
+    log,
+  }),
   // The chat purge (T039 of specs/004-sessions, FR-492), daily: each ended enrollment's chat once its
   // last disputable session's window and `chat_retention_days` have passed and nothing is open on
   // it, under its lock; the files removed after the commit and retried by the next run.
@@ -463,8 +471,8 @@ const jobs: readonly Job[] = [
   // T005 of specs/005-certification (FR-620, R-405, R-406): one notification's push, enqueued by the
   // writer after its producer's commit; idempotent on `pushed_at`; the kind's fixed text in the user's
   // language from the generated copy (checked at start, every text present); a push that the other party
-  // waits (005:T052) is dropped once its session's join window ends; ⚠️ the tokens the
-  // provider no longer accepts removed through identity, automatically and for good.
+  // waits (005:T052) is dropped at minute 15, the join window and the wait after it (004:T110); ⚠️ the
+  // tokens the provider no longer accepts removed through identity, automatically and for good.
   deliverNotification({
     notifications: notifications.createNotificationDeliveries(database),
     recipients: identity.createPushRecipients({ database, cipher }),
@@ -544,6 +552,7 @@ const jobs: readonly Job[] = [
       chatBlocks: chat.enrollmentChatBlocks,
       orders: payments.checkoutOrdersAmong,
       monthOrders: payments.programmeMonthOrdersOf,
+      // 006:T079: an awaited offer's, to the teacher; 005:T054: an opened renewal's, to the student.
       offerNotices: notificationWriter,
       charges: payments.createProgrammeCharges({
         database,

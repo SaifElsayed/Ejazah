@@ -36,7 +36,7 @@ import { ME_QUERY_KEY } from '../../../lib/account';
 import {
   formatDate,
   formatTime,
-  formatWeekday,
+  formatEachWeekday,
   formatWeekdayDate,
   weekdayIn,
 } from '../../../lib/formatters';
@@ -665,7 +665,7 @@ describe('EnrollmentDetail', () => {
         expect(
           screen.getByText(
             said(direction, 'student.enrollmentDetail.weekly', {
-              weekday: formatWeekday(weekdayIn(third.startsAt, zone), locale),
+              weekday: formatEachWeekday(weekdayIn(third.startsAt, zone), locale),
               time: formatTime(third.startsAt, zone, locale),
               city: cityOf(zone, locale) ?? zone,
             }),

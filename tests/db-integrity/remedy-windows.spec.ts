@@ -75,6 +75,8 @@ const SETTINGS: Record<string, number> = {
   slot_hold_ttl_minutes: 10,
   slot_hold_grace_minutes: 5,
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   admin_list_page_size: 50,
   // A later change of the settings the row snapshots: no bound of the remedy reads them (D1).
   makeup_counter_answer_hours: 1,

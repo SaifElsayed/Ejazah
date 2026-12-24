@@ -525,6 +525,51 @@ describe('the details in each programme state open its own page (diff B #24–#2
       expect(screen.getByRole('button', { name: REPORT })).toBeTruthy();
     });
 
+    // 006:T083 (SRS DEC-199): one who paid nothing for the request may cancel it.
+    describe('«إلغاء الطلب»', () => {
+      const CANCEL = 'إلغاء الطلب';
+      const FREED = 'يُتاح موعدك الأسبوعي لغيرك، ولم تدفع شيئًا لهذا الطلب.';
+      const COUNTED = 'ويبقى هذا التقييم محسوبًا من تقييماتك المجانية.';
+      const CARRIED =
+        'إن حجزت من جديد مع الشيخ في هذا المسار، خُصمت رسوم حلقة التقييم من ثمن الباقة.';
+      const free = { assessmentKind: 'free', assessmentPaid_piasters: 0 } as const;
+      const again = { assessmentKind: 'none', assessmentPaid_piasters: 0 } as const;
+
+      it.each<[string, Date, Partial<ProgrammeGetOutput>, readonly string[], readonly string[]]>([
+        ['a free assessment', WAITING, free, [FREED, COUNTED], [CARRIED]],
+        ['a free assessment, the offer late', PASSED, free, [FREED, COUNTED], [CARRIED]],
+        ['booked again', WAITING, again, [FREED], [COUNTED, CARRIED]],
+        [
+          'booked again with a fee carried',
+          WAITING,
+          { ...again, assessmentPaid_piasters: 50_000, feeCarries: true },
+          [FREED, CARRIED],
+          [COUNTED],
+        ],
+      ])('%s: says what happens, then cancels once', async (_name, now, kind, told, untold) => {
+        const cancel = { mutate: jest.fn(async (_input: object) => ({ ok: true as const })) };
+        Object.assign(mockApi.api.programme, { cancel });
+        await open(now, awaited(null, kind));
+        await fireEvent.press(screen.getByRole('button', { name: CANCEL }));
+        expect(cancel.mutate).not.toHaveBeenCalled();
+        const drawn = texts();
+        expect(drawn).toEqual(expect.arrayContaining([...told]));
+        for (const line of untold) expect(drawn).not.toContain(line);
+        await fireEvent.press(screen.getByRole('button', { name: 'نعم، ألغِ الطلب' }));
+        await waitFor(() => expect(cancel.mutate).toHaveBeenCalledTimes(1));
+        expect(cancel.mutate.mock.calls[0]?.[0]).toMatchObject({ enrollmentId: ENROLLMENT_ID });
+      });
+
+      it.each([
+        ['one who paid the fee', WAITING, awaited()],
+        ['one who paid the fee, the offer late', PASSED, awaited()],
+        ['a free assessment not over yet', WAITING, programme({ ...free })],
+      ] as const)('%s: no button', async (_name, now, answer) => {
+        await open(now, answer);
+        expect(screen.queryByRole('button', { name: CANCEL })).toBeNull();
+      });
+    });
+
     it('the assessment not held: the administration follows it up, with no button', async () => {
       const drawn = await open(PASSED, programme());
       expect(drawn).toContain('تأخّر عرض الشيخ. تتابع الإدارة الأمر.');

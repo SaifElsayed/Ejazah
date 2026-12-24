@@ -46,7 +46,7 @@ import {
   createSignOutEverywhere,
   type SignOutEverywhere,
 } from '../identity/index.js';
-import { createPaymentsMonitorService } from '../payments/index.js';
+import { createPaymentsMonitorService, releasesOf } from '../payments/index.js';
 import {
   type CaseClosingService,
   type CaseQueue,
@@ -73,6 +73,7 @@ import {
   type DisputeQueue,
   type DisputeResolution,
   type EnrollmentSide,
+  type MakeupNotices,
   type ManualCaseService,
   type OutageServices,
   type Revisions,
@@ -133,7 +134,7 @@ import { AdminUsersRepository, readAdministratorNames } from './admin-users.repo
 import { type AdminInviteQueue, AdminsService } from './admins.service.js';
 import { AuditQueryService } from './audit-query.service.js';
 import { AuditRepository, latestStandingReasonOf } from './audit.repository.js';
-import { homeWaiting } from './home-waiting.js';
+import { homeWaitingOver } from './home-waiting.js';
 import { type HomeDependencies, HomeService } from './home.service.js';
 // 002:T180 (R2): the start-up report of the registry's keys missing from the database.
 import { reportMissingKeys } from './settings-report.js';
@@ -420,11 +421,18 @@ export interface AdminServiceDependencies extends AdminSessionDependencies {
    * active holds (booking's `releaseHolds`, which locks the holds' orders after their enrollments).
    */
   readonly orders: OrderStandings;
+  /**
+   * 004:T111 (SRS DEC-194): the notifications module's writer, bound by `main.ts`: a make-up offered by
+   * an administrator's act and a session one cancels are told as sessions tells the others.
+   */
+  readonly sessionNotices?: MakeupNotices;
 }
 
 export function createAdminServices(dependencies: AdminServiceDependencies): AdminServices {
   const sessions = new AdminSessionService(dependencies);
   const audit = new AuditQueryService(dependencies);
+  const { sessionNotices } = dependencies;
+  const notices = sessionNotices === undefined ? {} : { notices: sessionNotices };
   // T061: the restore (R-322), keyed on the call's transaction, T028's offer widened for it; T072:
   // the one instance, whose core (`restoreClosed`) the lift calls too.
   const restore = createRestore({
@@ -434,6 +442,7 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       enrollments: dependencies.enrollmentSide,
       settings: dependencies.settings,
       log: dependencies.log,
+      ...notices,
     }),
     settings: dependencies.settings,
     log: dependencies.log,
@@ -482,6 +491,7 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
         enrollments: dependencies.enrollmentSide,
         settings: dependencies.settings,
         log: dependencies.log,
+        ...notices,
       }),
       log: dependencies.log,
     }),
@@ -520,7 +530,7 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       audit,
       queues: { applications: readApplicationQueue, credentials: readCredentialQueue },
       // 004:T102: the eight other queues.
-      waiting: homeWaiting,
+      waiting: homeWaitingOver(dependencies.settings),
     }),
     credentials: createCredentialReviewService(dependencies),
     ...createVerificationAdminServices({ ...dependencies, standing }),
@@ -557,11 +567,13 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
     sessionCancel: createSessionCancel({
       enrollments: dependencies.enrollmentSide,
       log: dependencies.log,
+      ...notices,
     }),
     monitor: createSessionsMonitor({
       enrollments: dependencies.enrollmentSide,
       settings: dependencies.settings,
       log: dependencies.log,
+      releases: { releasesOf },
     }),
     cases: {
       ...createCaseQueue({
@@ -580,6 +592,7 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
             enrollments: dependencies.enrollmentSide,
             settings: dependencies.settings,
             log: dependencies.log,
+            ...notices,
           }),
           log: dependencies.log,
         }),
@@ -794,6 +807,8 @@ function adminSessionServices(
     idempotency: dependencies.idempotency,
     settings: dependencies.settings,
     log: dependencies.log,
+    // T113 (SRS DEC-196): the correction's hours after a ruling, over payments' releases.
+    releases: { releasesOf },
   });
   return {
     review: {

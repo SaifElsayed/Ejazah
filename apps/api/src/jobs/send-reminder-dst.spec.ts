@@ -29,6 +29,7 @@ import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import {
+  ATTENDANCE_WAIT_SETTING,
   JOIN_WINDOW_SETTING,
   REMINDER_OFFSETS_SETTING,
   type ReminderSteps,
@@ -100,6 +101,7 @@ function settingsOf(offset: number): SettingsReader {
     [REQUEUE_MAX_AGE_SETTING]: 30,
     [WAITING_PUSH_SETTING]: 0,
     [JOIN_WINDOW_SETTING]: 10,
+    [ATTENDANCE_WAIT_SETTING]: 5,
   };
   return { read: async (key, schema) => schema.parse(values[key]) };
 }

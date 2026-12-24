@@ -109,6 +109,7 @@ import { createDisputeView, type DisputeView } from './dispute-view.js';
 import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
 import { attendanceEventsOf } from './evaluation.repository.js';
 import { attendanceSettingsOf } from './evaluation.service.js';
+import type { MakeupNotices } from './makeup-notices.js';
 import { createMakeupOccurrences, type MoveOccurrences } from './makeup-options.js';
 import { MOVE_REQUEST_NOTICE_SETTING, moveRequestHours } from './move-request.js';
 import { inRoomOf } from './participant-events.repository.js';
@@ -257,9 +258,10 @@ export interface SessionsDependencies {
   readonly cancellationOccurrences?: MoveOccurrences;
   /**
    * 005:T016: where a cancellation request and its answer record their push (FR-619), bound by
-   * `main.ts` to the notifications module's `NotificationWriter`.
+   * `main.ts` to the notifications module's `NotificationWriter`; since T111 (SRS DEC-194) a make-up's
+   * and a changed time's too.
    */
-  readonly notifications: CancellationNotices;
+  readonly notifications: CancellationNotices & MakeupNotices;
   /** T026: the raise's store; `disputeRaiseStore` unless a spec narrows it. */
   readonly disputeStore?: DisputeRaiseStore;
   /** T026: `sessions.get`'s dispute fields; `createDisputeView({ settings })` unless a spec fakes it. */
@@ -380,6 +382,7 @@ export function createSessionsServices({
   remedyOffer = createRemedyOffer({
     enrollments: enrollmentSide,
     settings,
+    notices: notifications,
     ...(offerLog === undefined ? {} : { log: offerLog }),
   }),
   remedyStore,
@@ -435,6 +438,7 @@ export function createSessionsServices({
     // 006:T029 (Q-s1 (a)): the programme's assessment, once per party, through the side.
     assessments: enrollmentSide,
     occurrences,
+    notices: notifications,
     clock,
     ...(postponementStore === undefined ? {} : { store: postponementStore }),
   });
@@ -471,7 +475,8 @@ export function createSessionsServices({
         const remedy = await remedyOf(tx, session.id, terms);
         // T065: the counterparty's, never the caller's; a hint from the recorded events.
         const counterpartyInRoom = await inRoom(tx, session.id, counterpartyId);
-        // T109 (DEC-189): what the room tells a party who is alone in it, while it may still be held.
+        // T109, T110 (DEC-189, DEC-193): what the room tells the caller of their attendance, while the
+        // session may still be held.
         const attendance =
           session.status === 'scheduled'
             ? attendanceStandingOf(
@@ -634,6 +639,7 @@ export function createSessionsServices({
       offer: remedyOffer,
       transactions,
       occurrences,
+      notices: notifications,
       clock,
     }),
 
@@ -644,6 +650,7 @@ export function createSessionsServices({
       clock,
       // 003:T130: the make-up times' settings (`sessions.remedy.makeupOptions` and `.book`).
       settings,
+      notices: notifications,
       ...(remedyStore === undefined ? {} : { store: remedyStore }),
     }),
 

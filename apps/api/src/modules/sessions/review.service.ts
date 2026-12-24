@@ -34,6 +34,10 @@
 // lapses the remedy, the two parties told after the commit; one still owing, or a make-up started,
 // leaves both as they are.
 //
+// THE ASSESSMENT'S FEE (006:T079 of specs/006-programme; SRS DEC-183). An assessment whose request was
+// closed for want of an offer as the student's absence, then moved here by an outage: an outcome that is
+// not that absence opens the case that asks for its fee, on the locks above (`fee-after-ruling.ts`).
+//
 // THE LOG (the owner's rule). Each refusal writes one info line of ids and its cause, marked
 // «logged»; a resolution one of ids and the outcome, never the reason. A completion the check made
 // writes `{ enrollmentId }` once the call's transaction has committed, as the outage record does
@@ -61,6 +65,7 @@ import { type AdminOutcomeWrite, writeAdminOutcome } from './admin-outcome.servi
 import { completedLineOn } from './completed-line.js';
 import type { Completion } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
+import { type FeeAfterRuling, settleFeeAfterReview } from './fee-after-ruling.js';
 import { makeupsOf } from './makeup-withdrawal.repository.js';
 import {
   lockSessionAndMakeup,
@@ -179,7 +184,7 @@ export function createSessionReview({
   clock = clockTimestamp,
   store = sessionReviewStore,
 }: {
-  readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments'>;
+  readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments'> & FeeAfterRuling;
   readonly completion: Completion;
   readonly telemetry: TelemetryReader;
   readonly settings: SettingsReader;
@@ -231,7 +236,7 @@ export function createSessionReview({
       return telemetry.of(tx, session);
     },
 
-    resolve: async (tx, adminId, { sessionId, outcome }) => {
+    resolve: async (tx, adminId, { sessionId, outcome, reason }) => {
       const completedLine = completedLineOn(tx, log);
       const seen = await store.sessionToResolve(tx, sessionId);
       if (seen === null) throw refusal(log, { adminId, sessionId }, 'NOT_FOUND', 'not_found');
@@ -253,11 +258,18 @@ export function createSessionReview({
         at,
         event: { kind: 'review_resolved' },
       });
-      await settleAndTell(tx, store.withdrawal, { sessionId, enrollmentId, outcome, at }, session, {
-        // The after-commit list the caller bound to the transaction, as the completion line's.
-        live: publisherOn(tx),
-        log,
-      });
+      await settleAndTell(
+        tx,
+        store.withdrawal,
+        { sessionId, enrollmentId, outcome, at, by: { adminId, reason } },
+        session,
+        {
+          // The after-commit list the caller bound to the transaction, as the completion line's.
+          live: publisherOn(tx),
+          log,
+        },
+      );
+      await settleFeeAfterReview(tx, enrollments, { enrollmentId, outcome });
       log.info(
         { adminId, sessionId, enrollmentId, outcome },
         'A session under review was resolved',

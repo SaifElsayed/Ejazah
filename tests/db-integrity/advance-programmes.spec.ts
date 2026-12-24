@@ -387,7 +387,8 @@ describe('«pending» at pay_by_at (006:T015; A-1, PR #158 r2 Follow-up 1, Q-8 (
 // not completed past the dispute window; resolved, it is.
 describe('completion waits for a refused generation’s case (006:T015, Q-6 (a))', () => {
   const completionSettings: SettingsReader = {
-    read: async (key, schema) => schema.parse({ ...VALUES, dispute_window_hours: 72 }[key]),
+    read: async (key, schema) =>
+      schema.parse({ ...VALUES, dispute_window_hours: 72, ruling_revision_hours: 24 }[key]),
   };
 
   it.each(['slot_unavailable', 'party_restricted'] as const)(

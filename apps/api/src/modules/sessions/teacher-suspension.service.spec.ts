@@ -243,6 +243,11 @@ function reinstatementOver(
       const one = paused.find((paused) => paused.id === enrollmentId);
       return one === undefined ? null : terms(one);
     },
+    // 006:T081: the time to pay, moved after each case's close.
+    resumePayWindow: async (_tx: Transaction, enrollmentId: string) => {
+      calls.push(['resumePayWindow', enrollmentId]);
+      return false;
+    },
   };
   const offers = {
     offerLocked: async (
@@ -357,7 +362,9 @@ describe('the reinstatement resumes the paused enrollments (FR-504; kernel.md, t
       ['offerLocked', S12, { clearedSuspension: true }],
       ['offerLocked', S21, { clearedSuspension: true }],
       ['closeCase', CASE_1, closing],
+      ['resumePayWindow', E1],
       ['closeCase', CASE_2, closing],
+      ['resumePayWindow', E2],
     ]);
   });
 

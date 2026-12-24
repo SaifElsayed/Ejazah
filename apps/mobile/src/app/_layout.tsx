@@ -115,6 +115,7 @@ import { clearApplication } from '../features/teacher/application/draft';
 import { TEACHER_NOTIFICATIONS_ROUTE } from '../features/teacher/home/notifications';
 import { TEACHER_PRE_SESSION_ROUTE } from '../features/teacher/sessions/api';
 import { TEACHER_OFFER_ROUTE } from '../features/teacher/students';
+import { TEACHER_ENROLLMENT_ROUTE } from '../features/teacher/students/screens/TeacherEnrollment';
 import { useReader, useStoreDeviceLanguage, useT } from '../i18n';
 import { DeletionPending } from '../features/shared/deletion/pending';
 import { heldBy, ME_QUERY_KEY, useMe } from '../lib/account';
@@ -242,7 +243,11 @@ function pushTapsOf(session: SessionState): PushTaps | undefined {
   }
   if (session.landing === 'teacher_home') {
     return {
-      targets: { session: TEACHER_PRE_SESSION_ROUTE, offer: TEACHER_OFFER_ROUTE },
+      targets: {
+        session: TEACHER_PRE_SESSION_ROUTE,
+        offer: TEACHER_OFFER_ROUTE,
+        timeRequest: TEACHER_ENROLLMENT_ROUTE,
+      },
       centre: TEACHER_NOTIFICATIONS_ROUTE,
     };
   }

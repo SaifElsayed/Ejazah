@@ -9,7 +9,7 @@
 // one approve and extend only (no «confirm paid»), with the owner's line beside «مد». Where the
 // assessment was not held: the fee unreleased, the fee the student's, and the button that opens a
 // compensation case for the student, which never opens by itself. Each refusal in its own words.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
@@ -654,9 +654,8 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
   it.each([
     ['returns', true],
     ['asked_back', false],
-    ['awaits_ruling', false],
   ] as const)(
-    'an open item whose close answers «%s»: the paragraph and the case’s button, %s',
+    'an open item whose close answers «%s»: the fee said to be the student’s and the case’s button, %s',
     async (feeOnClose, shown) => {
       const panel = await openItem(
         withItem('no_offer', { assessmentHeld: false, feeOnClose }, { state: 'awaiting_offer' }),
@@ -666,9 +665,53 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
       expect(panel.queryByText(ar('admin.programme.compensation.feeIsStudents')) !== null).toBe(
         shown,
       );
+      expect(
+        await panel.findByText(
+          ar(`admin.programme.compensation.${shown ? 'feeAmount' : 'feeAmountAlone'}`, {
+            amount: FEE,
+          }),
+        ),
+      ).toBeTruthy();
       expect(caseButton(panel) !== null).toBe(shown);
     },
   );
+
+  // PR #187's third review, finding 2: what the dispute is about was stated as a fact above it.
+  it.each(['paid', 'free'] as const)(
+    'an open item whose %s assessment is under dispute: one line says so, and none that it was not held',
+    async (assessmentKind) => {
+      const isPaid = assessmentKind === 'paid';
+      const panel = await openItem(
+        withItem(
+          'no_offer',
+          { assessmentDisputed: true, ...(isPaid ? { feeOnClose: 'awaits_ruling' } : {}) },
+          { state: 'awaiting_offer', assessmentKind, ...(isPaid ? {} : { orders: [] }) },
+        ),
+        'no_offer',
+      );
+      expect(await panel.findByText(ar('admin.programme.why.noOfferDisputed'))).toBeTruthy();
+      expect(panel.queryByText(ar('admin.programme.why.noOfferNotHeld'))).toBeNull();
+      expect(panel.queryByText(ar('admin.programme.compensation.disputed'))).toBeNull();
+      for (const words of ['notHeld', 'notHeldFree', 'feeIsStudents'] as const) {
+        expect(panel.queryByText(ar(`admin.programme.compensation.${words}`))).toBeNull();
+      }
+      expect(caseButton(panel)).toBeNull();
+    },
+  );
+
+  // Its second follow-up: the button opened a second case about one fee.
+  it('a closed programme whose assessment is under dispute says so alone; one with the fee’s case open, that it decides', async () => {
+    const disputed = await closedPanel({ assessmentHeld: undefined, assessmentDisputed: true });
+    expect(disputed.getByText(ar('admin.programme.compensation.disputed'))).toBeTruthy();
+    expect(disputed.queryByText(ar('admin.programme.compensation.notHeld'))).toBeNull();
+    expect(caseButton(disputed)).toBeNull();
+    cleanup();
+    const asked = await closedPanel({ feeCaseOpen: true });
+    expect(asked.getByText(ar('admin.programme.compensation.notHeld'))).toBeTruthy();
+    expect(asked.getByText(ar('admin.programme.effects.fee.askedBack'))).toBeTruthy();
+    expect(asked.queryByText(ar('admin.programme.compensation.feeIsStudents'))).toBeNull();
+    expect(caseButton(asked)).toBeNull();
+  });
 
   it.each([
     ['no_offer', 'returns', { assessmentHeld: true, feeOnClose: 'returns' }, {}],

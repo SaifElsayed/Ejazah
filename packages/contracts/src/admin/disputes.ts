@@ -87,6 +87,8 @@ export const disputesGetOutput = z.object({
   chatAvailable: z.boolean(),
   /** `disputes.revise` would be admitted now (T059). */
   revisable: z.boolean(),
+  /** 004:T113: the instant until which it would be, only while `revisable`. */
+  revisableUntil: z.iso.datetime().optional(),
   /** The ruling's revisions, oldest first (T059). */
   revisions: z.array(disputeRevision),
   /**
@@ -139,8 +141,17 @@ export const disputesReviseInput = z.strictObject({
   idempotencyKey,
 });
 
-/** What the earlier ruling did that the revision leaves as it is. */
-export const notUndone = z.enum(['party_suspended', 'party_banned', 'enrollment_ended']);
+/**
+ * What the earlier ruling did that the revision leaves as it is. 006:T079 (PR #187's third review):
+ * `fee_case_open`, revised back to the student's absence while the case that asks for the assessment's
+ * fee is open; an administrator closes it. Additive (R-API-9).
+ */
+export const notUndone = z.enum([
+  'party_suspended',
+  'party_banned',
+  'enrollment_ended',
+  'fee_case_open',
+]);
 
 export const disputesReviseOutput = z.object({
   disputeId: z.uuid(),

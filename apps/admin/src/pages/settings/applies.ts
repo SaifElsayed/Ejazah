@@ -90,6 +90,7 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
   ]),
   ...entries({ when: 'now', note: 'running' }, [
     'dispute_window_hours',
+    'ruling_revision_hours',
     'slot_release_buffer_weeks',
     'reminder_offsets_minutes',
     'session_waiting_push_minutes',
@@ -99,6 +100,7 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
     'room_close_grace_minutes',
     'room_close_retry_minutes',
     'move_request_notice_hours',
+    'move_request_answer_hours',
     'admin_session_idle_minutes',
     'programme_offer_hours',
     'programme_offer_limit_hours',

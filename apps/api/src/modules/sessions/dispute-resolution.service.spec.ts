@@ -26,6 +26,7 @@ import {
   type DisputeStanding,
 } from './dispute-resolution.service.js';
 import type { EnrollmentPageItem } from './enrollment-side.port.js';
+import { NO_CASE } from './makeup-withdrawal.fixtures.js';
 
 const tx = {} as Transaction;
 // T085: an administrator's call binds an after-commit list to its transaction.
@@ -67,7 +68,11 @@ interface World {
   readonly completes?: boolean;
   /** 003:T131: the session's make-ups and its remedy, as the ruling's settlement reads them. */
   readonly makeups?: readonly { id: string; status: string; scheduledStartAt: Date }[];
-  readonly remedy?: { id: string; status: 'booked' | 'held' | 'proposed' | 'lapsed' } | null;
+  readonly remedy?: {
+    id: string;
+    status:
+      'booked' | 'held' | 'proposed' | 'awaiting_choice' | 'counter_proposed' | 'frozen' | 'lapsed';
+  } | null;
   /** PR #164 r1 Major 1: the kind of the session's latest lapse event. */
   readonly lastLapse?: 'remedy_lapsed' | 'remedy_lapsed_by_ruling' | null;
 }
@@ -148,12 +153,15 @@ function world({
     },
     withdrawal: {
       makeupsOf: async () => makeups,
-      remedyStateOf: async () => remedy,
+      remedyStateOf: async () => (remedy === null ? null : { ...remedy, caseId: null }),
       withdrawMakeup: async (_tx, id) => {
         journal.push(`withdraw ${id}`);
         return true;
       },
-      holdRemedy: async () => true,
+      holdRemedy: async (_tx, id) => {
+        journal.push(`hold ${id}`);
+        return true;
+      },
       lapseRemedy: async (_tx, id) => {
         journal.push(`lapse ${id}`);
         return true;
@@ -166,6 +174,7 @@ function world({
       recordEvents: async (_tx, events) => {
         journal.push(`events ${events.map(({ kind }) => kind).join(',')}`);
       },
+      ...NO_CASE,
     },
   };
   const move =
@@ -674,15 +683,38 @@ describe('disputes.resolve: the make-up after the ruling (003:T131, Q-8a, Q-8b)'
     },
   );
 
-  it('a ruling owing again changes nothing on an open remedy', async () => {
-    const { service, journal } = world({
-      frozen: 'teacher_no_show',
-      remedy: { id: REMEDY, status: 'proposed' },
-      lastLapse: 'remedy_lapsed_by_ruling',
-    });
-    await service.resolve(tx, ADMIN, input({ resolution: 'upheld' }));
-    expect(journal.filter((line) => /^(withdraw|lapse|revive)/.test(line))).toEqual([]);
-  });
+  // 004:T113 (SRS DEC-196): the choice window that ran under the dispute is no window: the remedy is
+  // held for the sweep's fresh offer.
+  it.each(['proposed', 'awaiting_choice', 'counter_proposed'] as const)(
+    'a ruling still owing holds a %s remedy for a whole new choice window, one info line',
+    async (status) => {
+      const { service, journal, logged } = world({
+        frozen: 'teacher_no_show',
+        remedy: { id: REMEDY, status },
+        lastLapse: 'remedy_lapsed_by_ruling',
+      });
+      await service.resolve(tx, ADMIN, input({ resolution: 'upheld' }));
+      expect(journal.filter((line) => /^(withdraw|lapse|revive|hold)/.test(line))).toEqual([
+        `hold ${REMEDY}`,
+      ]);
+      expect(logged).toContainEqual({
+        fields: { remedyId: REMEDY, sessionId: SESSION, action: 'revived_by_ruling' },
+        message: 'A ruling revived the remedy',
+      });
+    },
+  );
+
+  it.each(['frozen', 'held', 'booked'] as const)(
+    'a ruling still owing leaves a %s remedy as it is',
+    async (status) => {
+      const { service, journal } = world({
+        frozen: 'both_no_show',
+        remedy: { id: REMEDY, status },
+      });
+      await service.resolve(tx, ADMIN, input({ resolution: 'upheld' }));
+      expect(journal.filter((line) => /^(withdraw|lapse|revive|hold)/.test(line))).toEqual([]);
+    },
+  );
 });
 
 // 006:T079 (SRS DEC-183): a missed assessment ruled not missed may owe its fee; booking decides.

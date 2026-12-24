@@ -15,6 +15,11 @@
 //   - A repeated `idempotencyKey` answers the first result and writes no second event or status
 //     change; the same key with another input is `CONFLICT`.
 //   - No remedy is offered by either; 003:T130: the offer then owes it at once, inside the window.
+//   - 004:T113 (SRS DEC-196): a ruling given after the dispute window is revised, and an outcome an
+//     administrator settled after it corrected, for `ruling_revision_hours`, over payments' own
+//     releases; refused once a share counting the session was marked paid or the enrollment ended.
+//   - 004:T113: a make-up the system handed to a case for want of a time comes back out of it once the
+//     corrected ruling owes nothing, the case dismissed where no other make-up is in it.
 //   - The probe: a revision and a second dispute raised on the same session at once, both orders,
 //     the first held between its locks and before its commit; no deadlock, one consistent state.
 //
@@ -26,6 +31,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { createEnrollmentSide } from '../../apps/api/src/modules/booking/index.js';
+import { sessionDisputesOfSession } from '../../apps/api/src/modules/moderation/index.js';
+import { releasesOf } from '../../apps/api/src/modules/payments/index.js';
 import {
   createRemedyOffer,
   type EnrollmentSide,
@@ -63,6 +70,8 @@ const NO_PUSH = { record: async () => undefined };
 
 const SETTINGS: Readonly<Record<string, number>> = {
   dispute_window_hours: 72,
+  // 004:T113 (rule d): completion and a revision read it after a ruling.
+  ruling_revision_hours: 24,
   idempotency_key_ttl_hours: 24,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
@@ -180,6 +189,7 @@ beforeAll(() => {
     }),
     settings,
     log: SILENT,
+    releases: { releasesOf },
   });
   raising = createSessionsServices({
     notifications: NO_PUSH,
@@ -188,7 +198,10 @@ beforeAll(() => {
     video: {} as never,
     enrollmentSide: sideFor('raise'),
     store: sessionsStore,
-    idempotency: new IdempotencyService<Transaction>({ store: new StoppingKeys('raise'), settings }),
+    idempotency: new IdempotencyService<Transaction>({
+      store: new StoppingKeys('raise'),
+      settings,
+    }),
   });
 });
 
@@ -205,6 +218,8 @@ interface WorldOptions {
   /** The ruling; null for a session never disputed. */
   readonly resolution?: string | null;
   readonly enrollmentStatus?: 'confirmed' | 'cancelled';
+  /** T113: hours since the ruling, or the administrator's settlement; at the session's end if absent. */
+  readonly ruledHoursAgo?: number;
 }
 
 /**
@@ -216,6 +231,7 @@ async function world({
   status = 'teacher_no_show',
   resolution = 'upheld',
   enrollmentStatus = 'confirmed',
+  ruledHoursAgo = endedHoursAgo,
 }: WorldOptions = {}) {
   const offer = await makeOffer(db);
   await insertRow(db, 'teacher_profiles', {
@@ -238,8 +254,11 @@ async function world({
   });
   const endsAt = new Date(addHours(new Date(), -endedHoursAgo));
   const startsAt = new Date(addHours(endsAt, -1));
+  const ruledAt = addHours(new Date(), -ruledHoursAgo);
   const settled =
-    resolution === null ? {} : { settled_by_admin_id: adminId, admin_settled_at: endsAt };
+    resolution === null && ruledHoursAgo === endedHoursAgo
+      ? {}
+      : { settled_by_admin_id: adminId, admin_settled_at: ruledAt };
   const sessionId = await insertRow(db, 'sessions', {
     enrollment_id: enrollmentId,
     teacher_user_id: offer.teacherId,
@@ -267,7 +286,7 @@ async function world({
           resolution,
           resolution_notes: 'الحكم الأول',
           resolved_by_admin_id: adminId,
-          resolved_at: endsAt.toISOString(),
+          resolved_at: ruledAt,
         });
   return {
     offer,
@@ -365,6 +384,60 @@ const correct = (w: World, outcome: string, idempotencyKey = key()) =>
 // ---------------------------------------------------------------------------------------------
 // The revision.
 // ---------------------------------------------------------------------------------------------
+
+describe('for 24 hours after the ruling, past the dispute window (004:T113)', () => {
+  /** The teacher's half of a programme, due as the session's dispute window closed. */
+  const half = (w: World, extra: Readonly<Record<string, unknown>> = {}) =>
+    insertRow(db, 'teacher_share_releases', {
+      enrollment_id: w.enrollmentId,
+      teacher_user_id: w.teacherId,
+      milestone: 'ijazah_half',
+      amount_piasters: 38_500,
+      due_at: addHours(w.endsAt, 72),
+      ...extra,
+    });
+  const paid = (w: World) => ({
+    marked_at: new Date().toISOString(),
+    marked_by_admin_id: w.adminId,
+  });
+
+  it('revises a ruling 23 hours old on a session of 100 hours ago, and says until when', async () => {
+    const w = await world({ endedHoursAgo: 100, ruledHoursAgo: 23 });
+    await half(w);
+    const until = await database.$transaction(async (tx) => {
+      const [dispute] = await sessionDisputesOfSession(tx, w.sessionId);
+      if (dispute === undefined) throw new Error('no dispute');
+      const view = await revisions.revisionView(tx, dispute);
+      return { ruledAt: dispute.resolvedAt ?? new Date(0), view };
+    });
+    expect(until.view).toMatchObject({
+      revisable: true,
+      revisableUntil: new Date(addHours(until.ruledAt, 24)),
+    });
+    expect((await revise(w, 'done')).outcome.previousStatus).toBe('teacher_no_show');
+    expect((await left(w)).session?.status).toBe('done');
+  });
+
+  it('corrects an outcome an administrator settled as late, nobody having disputed it', async () => {
+    const w = await world({ endedHoursAgo: 100, ruledHoursAgo: 23, resolution: null });
+    expect((await correct(w, 'done')).outcome.sessionStatus).toBe('done');
+  });
+
+  it.each<[string, WorldOptions, boolean, string]>([
+    ['24 hours after the ruling', { ruledHoursAgo: 24 }, false, 'window_closed'],
+    ['once the share counting it was paid', {}, true, 'share_released'],
+    ['once the enrollment ended', { enrollmentStatus: 'cancelled' }, false, 'enrollment_ended'],
+  ])('refuses it %s, writing nothing', async (_name, options, isPaid, cause) => {
+    const w = await world({ endedHoursAgo: 100, ruledHoursAgo: 23, ...options });
+    await half(w, isPaid ? paid(w) : {});
+    const refused = await refusalOf(revise(w, 'done'));
+    expect(refused.code).toBe('RULING_FINAL');
+    expect(refused.details).toEqual([{ path: 'cause', code: cause }]);
+    const after = await left(w);
+    expect(after.session?.status).toBe('teacher_no_show');
+    expect(after.events).toEqual([]);
+  });
+});
 
 describe('disputes.revise over the real tables (FR-472)', () => {
   it('writes the session’s outcome and one dispute_revised row twice, the ruling unchanged, the rows in order', async () => {
@@ -622,6 +695,113 @@ describe('a remedy a ruling lapsed, then owed again by a later revision (PR #164
     });
     await revise(w, 'both_no_show');
     expect(await remedyOf(w)).toMatchObject({ status: 'lapsed', decided: true });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 004:T113 (SRS DEC-196; PR #188's first review, finding 3): the make-up went to the system's own case,
+// no make-up time being free, and the ruling is then corrected to one that owes nothing.
+// ---------------------------------------------------------------------------------------------
+
+describe('a make-up in the system’s case, once a corrected ruling owes nothing (004:T113)', () => {
+  /** The offer with the placement at the package's end off, so a make-up with no time goes to a case. */
+  const offerInto = (sessionId: string, at: Date) => {
+    const own: SettingsReader = {
+      read: (name, schema) =>
+        name === 'makeup_end_placement_enabled'
+          ? Promise.resolve(schema.parse(0))
+          : name === 'makeup_past_horizon_days'
+            ? Promise.resolve(schema.parse(14))
+            : settings.read(name, schema),
+    };
+    return database.$transaction((tx) =>
+      createRemedyOffer({
+        enrollments: createEnrollmentSide({ settings: own }),
+        settings: own,
+        clock: async () => at,
+      }).offer(tx, sessionId),
+    );
+  };
+  const casesOf = (w: World) =>
+    database.dispute.findMany({
+      where: { enrollmentId: w.enrollmentId, kind: 'compensation_case' },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        reason: true,
+        status: true,
+        resolution: true,
+        resolutionNotes: true,
+        resolvedByAdminId: true,
+      },
+    });
+  const remedies = (w: World) =>
+    database.sessionRemedy.findMany({
+      where: { session: { enrollmentId: w.enrollmentId } },
+      orderBy: { sessionId: 'asc' },
+      select: { sessionId: true, status: true, caseId: true },
+    });
+  const OPEN = { reason: 'no_free_makeup_time', status: 'open', resolvedByAdminId: null };
+  const dismissed = (w: World, note: string) => ({
+    reason: 'no_free_makeup_time',
+    status: 'dismissed',
+    resolution: null,
+    resolutionNotes: note,
+    resolvedByAdminId: w.adminId,
+  });
+
+  it.each([
+    ['a revision', {}, revise, 'مراجعة الحكم'],
+    ['a correction', { resolution: null }, correct, 'تصحيح النتيجة'],
+  ] as const)(
+    '%s dismisses it and lapses the remedy; owed again, the make-up is offered again',
+    async (_name, options, change, note) => {
+      const w = await world(options);
+      await offerInto(w.sessionId, new Date(addHours(w.endsAt, 1)));
+      const [opened] = await casesOf(w);
+      expect(opened).toMatchObject(OPEN);
+      expect(await remedies(w)).toEqual([
+        { sessionId: w.sessionId, status: 'refund_case', caseId: opened?.id },
+      ]);
+
+      await change(w, 'done');
+      expect(await casesOf(w)).toEqual([{ id: opened?.id, ...dismissed(w, note) }]);
+      expect(await remedies(w)).toEqual([
+        { sessionId: w.sessionId, status: 'lapsed', caseId: null },
+      ]);
+
+      await change(w, 'teacher_no_show');
+      expect(await remedies(w)).toEqual([{ sessionId: w.sessionId, status: 'held', caseId: null }]);
+      await offerInto(w.sessionId, new Date(addHours(w.endsAt, 2)));
+      expect(await casesOf(w)).toMatchObject([{ status: 'dismissed' }, OPEN]);
+    },
+  );
+
+  it('stays open for another make-up that is in it', async () => {
+    const w = await world();
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO sessions (enrollment_id, teacher_user_id, student_user_id, sequence_number,
+                             scheduled_date_local, scheduled_start_time_local, timezone,
+                             scheduled_start_at, scheduled_end_at, status, evaluated_at, updated_at)
+       SELECT enrollment_id, teacher_user_id, student_user_id, 2, '2026-11-09',
+              scheduled_start_time_local, timezone, scheduled_start_at - interval '3 hours',
+              scheduled_end_at - interval '3 hours', 'teacher_no_show', evaluated_at, now()
+         FROM sessions WHERE id = $1::uuid RETURNING id::text`,
+      [w.sessionId],
+    );
+    const other = rows[0]?.id ?? '';
+    for (const id of [w.sessionId, other]) {
+      await offerInto(id, new Date(addHours(w.endsAt, 1)));
+    }
+    const [shared] = await casesOf(w);
+    await revise(w, 'done');
+    expect(await casesOf(w)).toMatchObject([{ id: shared?.id, ...OPEN }]);
+    expect(await remedies(w)).toEqual(
+      expect.arrayContaining([
+        { sessionId: w.sessionId, status: 'lapsed', caseId: null },
+        { sessionId: other, status: 'refund_case', caseId: shared?.id },
+      ]),
+    );
   });
 });
 

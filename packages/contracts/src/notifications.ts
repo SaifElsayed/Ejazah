@@ -62,7 +62,7 @@ export const notificationMove = z.object({
 /** 002:T248: the package a `payment_confirmed` row is about; absent for a programme. */
 export const notificationPurchase = z.object({
   sessionCount: z.int().positive(),
-  /** Its weekly times: «كل يوم السبت» is true of one only. */
+  /** Its weekly times: «كل يوم سبت» is true of one only. */
   weeklyTimes: z.int().positive(),
   /** The first session's time, which gives the weekday, the hour and the date. */
   firstSessionStartsAt: z.iso.datetime().optional(),
@@ -85,7 +85,10 @@ export const notificationItem = z.object({
   session: notificationSession.optional(),
   /** On the three kinds of a move request. */
   move: notificationMove.optional(),
-  /** «ادفع قبل…», on `payment_failed` and `programme_offer_received`: only while still payable. */
+  /**
+   * «ادفع قبل…», on `payment_failed`, `programme_offer_received` and 005:T054's `renewal_opened`: only
+   * while still payable.
+   */
   payBy: z.iso.datetime().optional(),
   purchase: notificationPurchase.optional(),
 });

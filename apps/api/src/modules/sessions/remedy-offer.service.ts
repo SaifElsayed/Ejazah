@@ -79,6 +79,14 @@
 // choice window from the switch), one warn line by its caller; none found, it stays as it is and the
 // next run tries again.
 //
+// 004:T112 (SRS DEC-195, FR-MAKEUP-3): NO MAKE-UP TIME FITS, WHATEVER OWED IT. Where the placement is
+// none at all (`placement: 'none'`: the end placement off, no kept time long enough and free), the
+// remedy is written on the make-up times and handed at once, on this transaction and under these
+// locks, to the enrollment's `no_free_makeup_time` case: after both were absent, a ruling and an
+// agreed «did not happen», as (004:T091) after a Teacher-No-Show and (T097) for a cleared suspension.
+// `fallback_reason` (`teacher_absent_none_free`, the teacher's record) only after the teacher's own
+// absence. A time free later changes nothing: the remedy is the case's, no run offers it again.
+//
 // PR #165 r1, Saif's Major 2 (006:T029; the owner's Q-s3 (b); SRS DEC-118's note, FR-755's note): a
 // postponed assessment (the reading's `postponedAssessment`, `makeup-options.ts`) gets its new time
 // from the make-up times only, within `assessment_reschedule_days`. Where the placement falls back,
@@ -138,6 +146,7 @@ import {
   type ReservedTime,
   reservedTimesOf,
 } from './reservations.service.js';
+import { type MakeupNotices, tell } from './makeup-notices.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 import { partiesSessionsBetween, type SessionTime } from './sessions.repository.js';
 import { weeklyTimesOf } from './remedy-weekly-times.js';
@@ -354,10 +363,12 @@ export interface RemedyOfferDependencies {
   /** 003:T130: the make-up times' reading; `createMakeupOccurrences` over the same side and settings. */
   readonly occurrences?: MakeupOccurrences;
   /**
-   * 004:T091 (R3; the owner's B2 (a) of 2026-12-14): the hand-off of a Teacher-No-Show's remedy with
-   * no free make-up time at all to a case (`createRemedyCase`), on the offer's transaction.
+   * 004:T091 (R3; the owner's B2 (a) of 2026-12-14), 004:T112: the hand-off of a remedy with no
+   * free make-up time at all to a case (`createRemedyCase`), on the offer's transaction.
    */
   readonly cases?: Pick<RemedyCase, 'handOff'>;
+  /** T111: the notifications' writer; absent, an offer tells nobody. */
+  readonly notices?: MakeupNotices;
 }
 
 /**
@@ -391,7 +402,25 @@ export function createRemedyOffer({
   log,
   occurrences = createMakeupOccurrences({ enrollments, settings }),
   cases = createRemedyCase({ log: { info: () => undefined }, clock }),
+  notices,
 }: RemedyOfferDependencies): RemedyOffer {
+  /** T111: the students told on each transaction, so one act that offers several tells once. */
+  const told = new WeakMap<Transaction, Set<string>>();
+
+  /**
+   * T111 (SRS DEC-194): the student told a make-up is theirs to choose, once per act,
+   * naming the first session offered. A postponed assessment's was told as a changed time.
+   */
+  async function tellProposed(
+    tx: Transaction,
+    { id: sessionId, enrollmentId, studentUserId }: OfferSession,
+  ): Promise<void> {
+    const before = told.get(tx) ?? new Set<string>();
+    if (before.has(studentUserId)) return;
+    told.set(tx, before.add(studentUserId));
+    await tell(notices, tx, [studentUserId], 'makeup_proposed', { sessionId, enrollmentId });
+  }
+
   /** Whether `session` owes a remedy now, its status read under the locks. */
   function owes(session: OfferSession, options: OfferOptions): boolean {
     // T061: the remedy the closing's case held was owed when it was handed; the restore reopens it.
@@ -610,10 +639,9 @@ export function createRemedyOffer({
     // a postponed assessment's included (never on the weekly time), goes to a case, and the
     // reinstatement goes on.
     const cleared = options.clearedSuspension === true;
-    const noMakeupTime =
-      placement.placement === 'none' ||
-      (placement.placement === 'proposal' && reading.postponedAssessment);
-    const toCase = noMakeupTime && cleared;
+    const noMakeupTime = placement.placement === 'proposal' && reading.postponedAssessment;
+    // 004:T112 (SRS DEC-195): and none at all, whatever owed it (this file's head).
+    const toCase = placement.placement === 'none' || (noMakeupTime && cleared);
     let written: { readonly row: OfferedRow; readonly proposedDate: LocalDate | null } | null;
     if (placement.placement === 'makeup_times') {
       written = {
@@ -627,10 +655,9 @@ export function createRemedyOffer({
           fallbackReason: null,
         },
       };
-    } else if (toCase || (placement.placement === 'none' && session.status === 'teacher_no_show')) {
-      // 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): after a Teacher-No-Show, recorded
-      // against the teacher and handed at once to a case for the administrator (below). T097: a
-      // cleared suspension's is handed the same way, recorded against nobody.
+    } else if (toCase) {
+      // Handed at once to a case for the administrator (below); 004:T091 (R6 (a)): recorded against
+      // the teacher after a Teacher-No-Show alone, against nobody after anything else.
       written = {
         proposedDate: null,
         row: {
@@ -639,21 +666,10 @@ export function createRemedyOffer({
           offeredAt: now,
           ...(await windowsAt(settings, now)),
           placement: 'makeup_times',
-          fallbackReason: toCase ? null : 'teacher_absent_none_free',
+          fallbackReason:
+            !cleared && session.status === 'teacher_no_show' ? 'teacher_absent_none_free' : null,
         },
       };
-    } else if (placement.placement === 'none') {
-      // 004:T091: the end placement off and no free make-up time at all: nothing written, one warn
-      // line, the sweep tries again each run.
-      log?.warn(
-        {
-          sessionId: session.id,
-          enrollmentId: session.enrollmentId,
-          reason: 'no_free_makeup_time',
-        },
-        'A remedy offer found no free make-up time and placed none',
-      );
-      return null;
     } else {
       // PR #165 r1 Major 2: never the weekly time for a postponed assessment; nothing written or
       // logged, the sweep retries every run (this file's head).
@@ -678,26 +694,24 @@ export function createRemedyOffer({
       },
     ]);
     if (toCase) {
-      // T097: on this transaction and under the offer's locks, as below; the line is the caller's.
+      // On this transaction and under the offer's locks. T097: a cleared suspension's is answered,
+      // its line the caller's. Else (004:T091, T112) nothing is offered to the student, so no offer
+      // line, and nothing left for the sweep to retry.
       const handed = await cases.handOff(tx, { remedyId, reason: 'no_free_makeup_time' });
-      return { ...handed, reason: 'no_free_makeup_time' };
-    }
-    if (row.fallbackReason === 'teacher_absent_none_free') {
-      // 004:T091 (B2 (a)): the case, on this transaction and under the offer's locks; nothing is
-      // offered to the student, so no offer line, and nothing left for the sweep to retry.
-      await cases.handOff(tx, { remedyId, reason: 'no_free_makeup_time' });
+      if (cleared) return { ...handed, reason: 'no_free_makeup_time' };
       log?.warn(
         {
           remedyId,
           sessionId: session.id,
           enrollmentId: session.enrollmentId,
           teacherUserId: session.teacherUserId,
-          reason: 'teacher_absent_none_free',
+          reason: row.fallbackReason ?? 'no_free_makeup_time',
         },
-        'A remedy after a teacher’s absence found no free make-up time and went to a case',
+        'A remedy found no free make-up time and went to a case',
       );
       return null;
     }
+    if (!reading.postponedAssessment) await tellProposed(tx, session);
     return offeredOf(remedyId, session, row, proposedDate, existing !== null);
   }
 

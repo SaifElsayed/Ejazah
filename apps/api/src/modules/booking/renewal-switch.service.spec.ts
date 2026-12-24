@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { publisherOn } from '../../platform/live/live-publisher.js';
 import type { RenewalLateOpen } from './renewal-late-open.rules.js';
 import { createRenewalSwitch, type RenewalSwitchStore } from './renewal-switch.service.js';
 import type { RenewalSource } from './renewals.repository.js';
@@ -58,13 +59,25 @@ interface World {
   readonly late?: RenewalLateOpen | null;
   /** The enrollment as read again under the locks, when it moved since the first read. */
   readonly underLocks?: RenewalSource;
+  /** 005:T054: the work fails after the opening queued its push; or the key was used before. */
+  readonly fails?: boolean;
+  readonly replayed?: boolean;
 }
 
-function worldOf({ source = SOURCE, lockedUntil = null, late = null, underLocks }: World = {}) {
+function worldOf({
+  source = SOURCE,
+  lockedUntil = null,
+  late = null,
+  underLocks,
+  fails = false,
+  replayed = false,
+}: World = {}) {
   const calls: string[] = [];
   const writes: boolean[] = [];
   const opened: RenewalSource[] = [];
   const lines: Record<string, unknown>[] = [];
+  const queued: string[] = [];
+  let committed = false;
   const store: RenewalSwitchStore = {
     sourceOf: async (_tx, enrollmentId) => {
       const locked = calls.some((call) => call.startsWith('lock:'));
@@ -89,7 +102,11 @@ function worldOf({ source = SOURCE, lockedUntil = null, late = null, underLocks 
     idempotency: {
       run: async (request, effect) => {
         calls.push(`key:${request.scope}:${request.actorId}`);
-        return effect(tx);
+        if (replayed) return { renewalEnabled: true } as never;
+        const answer = await effect(tx);
+        if (fails) throw new Error('rolled back');
+        committed = true;
+        return answer;
       },
     },
     renewals: {
@@ -98,8 +115,12 @@ function worldOf({ source = SOURCE, lockedUntil = null, late = null, underLocks 
         calls.push('decide');
         return late;
       },
-      openLate: async (_tx, opening) => {
+      openLate: async (on, opening) => {
         calls.push('open');
+        // 005:T054: what the notifications' writer does with the list bound to its transaction.
+        publisherOn(on)?.afterCommitDo?.(() =>
+          queued.push(committed ? 'after the commit' : 'BEFORE THE COMMIT'),
+        );
         opened.push(opening);
         return RENEWAL;
       },
@@ -109,7 +130,7 @@ function worldOf({ source = SOURCE, lockedUntil = null, late = null, underLocks 
   const log = { info: (fields: Record<string, unknown>) => lines.push(fields) };
   const set = (on: boolean, teacher = TEACHER, enrollmentId = ENROLLMENT) =>
     service.setRenewal(teacher, { enrollmentId, on, idempotencyKey: KEY }, log);
-  return { set, calls, writes, opened, lines };
+  return { set, calls, writes, opened, lines, queued };
 }
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
@@ -187,6 +208,27 @@ describe('programme.setRenewal: on', () => {
     });
     expect(world.writes).toEqual([true]);
     expect(world.opened).toHaveLength(1);
+  });
+
+  // 005:T054 (SRS DEC-201): `programme.setRenewal` has no request's list, so the turn-on has its own.
+  it('late, can open: a push is queued once, after the commit; none of a rollback or a replay', async () => {
+    const ended = {
+      source: { ...SOURCE, status: 'completed', renewalEnabled: false } as RenewalSource,
+      late: { state: 'can_open', endedAt: ENDED, until: UNTIL } as RenewalLateOpen,
+    };
+    const opened = worldOf(ended);
+    await opened.set(true);
+    expect(opened.queued).toEqual(['after the commit']);
+    expect(publisherOn(tx)).toBeUndefined();
+
+    const rolledBack = worldOf({ ...ended, fails: true });
+    await expect(rolledBack.set(true)).rejects.toThrow('rolled back');
+    expect(rolledBack.calls).toContain('open');
+    expect(rolledBack.queued).toEqual([]);
+
+    const again = worldOf({ ...ended, replayed: true });
+    await again.set(true);
+    expect(again.queued).toEqual([]);
   });
 
   it('late, the days passed: refused `late_open_passed` with its last instant, nothing written', async () => {

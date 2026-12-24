@@ -98,10 +98,11 @@ describe('teacher.makeupTimes.delete', () => {
     expect(makeupTimesDeleteOutput.parse({})).toEqual({});
   });
 
-  it('names its CONFLICT causes: a booked make-up, below the minimum', () => {
+  it('names its CONFLICT causes: a booked make-up, below the minimum, below it for a weekly time (T156)', () => {
     expect(makeupTimesDeleteRefusalCause.options).toEqual([
       'makeup_time_booked',
       'makeup_times_minimum',
+      'makeup_times_for_weekly',
     ]);
   });
 });

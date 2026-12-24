@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
+import { publisherOn } from '../../platform/live/live-publisher.js';
 import type { SlotRow } from '../catalog/index.js';
 import type { SessionTime, SwapSession, SwapSessionMove } from '../sessions/index.js';
 import type { EnrollmentTime } from './enrollment-slots.repository.js';
@@ -136,6 +137,8 @@ interface World {
   lines: [Readonly<Record<string, unknown>>, string][];
   warnings: [Readonly<Record<string, unknown>>, string][];
   signals: unknown[][];
+  /** 005:T054: the pushes recorded, each with whether the request's list was bound to its `tx`. */
+  told: [unknown, boolean][];
 }
 
 function newWorld(): World {
@@ -188,12 +191,13 @@ function newWorld(): World {
     lines: [],
     warnings: [],
     signals: [],
+    told: [],
   };
 }
 
 const TX = { tx: true } as unknown as Transaction;
 
-function servicesOver(world: World) {
+function servicesOver(world: World, { writer = true } = {}) {
   const store: TimeRequestStore = {
     enrollmentOf: async (_tx, enrollmentId) =>
       enrollmentId === world.enrollment.id ? { ...world.enrollment } : null,
@@ -371,6 +375,16 @@ function servicesOver(world: World) {
     },
     clock: async () => world.now,
     store,
+    // 005:T054 (rule d): the notifications' writer.
+    ...(writer
+      ? {
+          notices: {
+            record: async (tx, notice) => {
+              world.told.push([notice, publisherOn(tx) !== undefined]);
+            },
+          },
+        }
+      : {}),
   };
   return {
     ...createTimeRequests({ ...dependencies, idempotency: { run: dependencies.idempotency.run! } }),
@@ -418,7 +432,65 @@ async function withOpen(world: World, sentAt: Date = NOW): Promise<void> {
   world.calls.length = 0;
   world.lines.length = 0;
   world.signals.length = 0;
+  world.told.length = 0;
 }
+
+// 005:T054 (SRS DEC-201): the party who must answer a swap is told, once, on the request's own list.
+describe('005:T054 time_request_received: a swap in the running month', () => {
+  const told = (userId: string) => [
+    [{ userId, type: 'time_request_received', payload: { enrollmentId: ENROLLMENT } }, true],
+  ];
+
+  it.each([
+    ['the student’s to the teacher', STUDENT, TEACHER],
+    ['the teacher’s to the student', TEACHER, STUDENT],
+  ])('tells %s, and nobody else', async (_name, sender, answers) => {
+    const world = newWorld();
+    await servicesOver(world).send(sender, SEND, live(world));
+    expect(world.told).toEqual(told(answers));
+  });
+
+  it('tells of one sent while a party is suspended, its window paused', async () => {
+    const world = newWorld();
+    world.suspended = true;
+    await servicesOver(world).send(TEACHER, SEND, live(world));
+    expect(world.told).toEqual(told(STUDENT));
+  });
+
+  it('a refused send tells nobody', async () => {
+    const world = newWorld();
+    world.swapEnabled = 0;
+    await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)));
+    expect(world.told).toEqual([]);
+  });
+
+  it('an edit, a withdrawal, an acceptance and a refusal tell nobody', async () => {
+    const ACT = { requestId: REQUEST, idempotencyKey: KEY };
+    const acts = [
+      (world: World) =>
+        servicesOver(world).edit(STUDENT, { ...ACT, proposedSlotId: TUE_LATE }, live(world)),
+      (world: World) => servicesOver(world).withdraw(STUDENT, ACT, live(world)),
+      (world: World) => servicesOver(world).accept(TEACHER, ACT, live(world)),
+      (world: World) => servicesOver(world).refuse(TEACHER, ACT, live(world)),
+    ];
+    for (const act of acts) {
+      const world = newWorld();
+      await withOpen(world);
+      await act(world);
+      expect(world.told).toEqual([]);
+    }
+  });
+
+  it('with no writer bound the request is sent all the same', async () => {
+    const world = newWorld();
+    const { request } = await servicesOver(world, { writer: false }).send(
+      STUDENT,
+      SEND,
+      live(world),
+    );
+    expect(request.state).toBe('open');
+  });
+});
 
 describe('006:T041 programme.timeRequests.send', () => {
   it('writes the open request, its window the send plus 48 h, keyed, and signals both parties', async () => {

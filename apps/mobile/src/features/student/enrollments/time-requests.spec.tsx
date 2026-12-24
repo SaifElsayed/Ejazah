@@ -19,7 +19,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react
 import type { ReactElement } from 'react';
 
 import { Text } from '../../../design/primitives';
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
 import {
@@ -27,6 +27,7 @@ import {
   formatMoney,
   formatTime,
   formatWallClock,
+  formatEachWeekday,
   formatWeekday,
 } from '../../../lib/formatters';
 import { apiError, fakeApi, type Procedure } from '../../shared/__tests__/api-double';
@@ -140,11 +141,14 @@ const weekLabel = (direction: Direction, of: { dayOfWeek: number; startTimeLocal
     weekday: formatWeekday(of.dayOfWeek, localeOf(direction)),
     time: formatWallClock(of.startTimeLocal, localeOf(direction)),
   });
-const weeklyLine = (of: { dayOfWeek: number; startTimeLocal: string }) =>
+/** 002:T288: the days that share an hour, on one line. */
+const daysLine = (direction: Direction, days: readonly { dayOfWeek: number }[], hour: string) =>
   // 002:T266 (P91): both on one clock, so no city.
-  ar('common.time.weeklySlot', {
-    weekday: formatWeekday(of.dayOfWeek, 'ar'),
-    time: formatWallClock(of.startTimeLocal, 'ar'),
+  said(direction, 'common.time.weeklySlot', {
+    weekday: days
+      .map(({ dayOfWeek }) => formatEachWeekday(dayOfWeek, localeOf(direction)))
+      .reduce((first, next) => said(direction, 'common.time.daysLast', { first, next })),
+    time: formatWallClock(hour, localeOf(direction)),
   });
 const button = (direction: Direction, key: MessageKey) =>
   screen.queryByRole('button', { name: said(direction, key) });
@@ -641,11 +645,6 @@ describe('«الشهر القادم» (006:T043; FR-778 to FR-781, §C2)', () =>
 // time replaced first, then the options for it, sent keyed; hidden while a request is open, outside
 // a subscription, and while `platform.publicConfig.weeklyTimes.swap` is off (Q-f5: off = hidden).
 describe('the enrollment’s times and the swap (006:T043; Q-f1, Q-f5)', () => {
-  const weeklyOf = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
-    said(direction, 'common.time.weeklySlot', {
-      weekday: formatWeekday(of.dayOfWeek, localeOf(direction)),
-      time: formatWallClock(of.startTimeLocal, localeOf(direction)),
-    });
   const withTimes = () =>
     requests.get.query.mockResolvedValue(
       got({
@@ -657,14 +656,46 @@ describe('the enrollment’s times and the swap (006:T043; Q-f1, Q-f5)', () => {
       }),
     );
 
-  it('each current time as the weekly line; the replaced one still held is not', async () => {
+  it('the current times on the weekly line; the replaced one still held is not', async () => {
     withTimes();
     await inBothDirections(
       () => timesPart(),
       async (_rendered, direction) => {
-        expect(await screen.findByText(weeklyOf(direction, sunday))).toBeTruthy();
-        expect(screen.getByText(weeklyOf(direction, thursday))).toBeTruthy();
-        expect(screen.queryByText(weeklyOf(direction, tuesday))).toBeNull();
+        expect(
+          await screen.findByText(daysLine(direction, [sunday, thursday], sunday.startTimeLocal)),
+        ).toBeTruthy();
+        expect(
+          screen.queryByText(
+            new RegExp(formatEachWeekday(tuesday.dayOfWeek, localeOf(direction)), 'u'),
+          ),
+        ).toBeNull();
+      },
+    );
+  });
+
+  // 002:T288 (the owner, 2026-12-24): four days at one hour take one line, not four.
+  it('days that share an hour are on one line, Saturday first; another hour has its own', async () => {
+    const at = (dayOfWeek: number, startTimeLocal: string, position: number) => ({
+      ...current(sunday, position),
+      slotId: `0193a6f0-0000-7000-8000-0000000009${String(position).padStart(2, '0')}`,
+      dayOfWeek,
+      startTimeLocal,
+    });
+    requests.get.query.mockResolvedValue(
+      got({ times: [at(4, '19:30', 1), at(6, '19:30', 2), at(2, '17:00', 3), at(0, '19:30', 4)] }),
+    );
+    const lines = {
+      rtl: ['كل يوم سبت وأحد وخميس 7:30 م', 'كل يوم ثلاثاء 5:00 م'],
+      ltr: ['every Saturday, Sunday and Thursday 7:30 PM', 'every Tuesday 5:00 PM'],
+    };
+    await inBothDirections(
+      () => timesPart(),
+      async (_rendered, direction) => {
+        expect(
+          (await screen.findAllByText(/كل يوم|every/)).map((line) =>
+            unmarked(String(line.props['children'])).replace(/\s/gu, ' '),
+          ),
+        ).toEqual(lines[direction]);
       },
     );
   });
@@ -1142,7 +1173,9 @@ describe('the swap’s first session at the new time (006:T043; §H 66)', () => 
       got({ times: [current(sunday, 1), current(monday, 2)], lastSwap: lastSwap(appliesFrom) }),
     );
     await renderIn('rtl', timesPart());
-    expect(await screen.findByText(weeklyLine(sunday))).toBeTruthy();
+    expect(
+      await screen.findByText(daysLine('rtl', [sunday, monday], sunday.startTimeLocal)),
+    ).toBeTruthy();
     expect(screen.queryByText(firstLine('rtl', PAST))).toBeNull();
     expect(screen.queryByText(/أول حلقة على الموعد الجديد/)).toBeNull();
   });

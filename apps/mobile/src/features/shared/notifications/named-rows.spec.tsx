@@ -62,13 +62,18 @@ const answers = (row: NotificationItem, answeredAt = ANSWERED) =>
     answeredAt,
   });
 const texts = () => screen.queryAllByText(/./).map((node) => unmarked(String(node.props.children)));
-/** The row's title and its second line, in Arabic. */
-const read = async (row: NotificationItem, answeredAt?: string): Promise<[string, string]> => {
+/** The row's title and its second line, in Arabic unless `direction` says English. */
+const read = async (
+  row: NotificationItem,
+  answeredAt?: string,
+  direction: 'rtl' | 'ltr' = 'rtl',
+): Promise<[string, string]> => {
+  const today = direction === 'rtl' ? 'اليوم' : 'Today';
   answers(row, answeredAt);
-  await renderIn('rtl', centre());
-  await screen.findByText('اليوم');
+  await renderIn(direction, centre());
+  await screen.findByText(today);
   const all = texts();
-  const at = all.indexOf('اليوم') + 1;
+  const at = all.indexOf(today) + 1;
   await cleanup();
   queries.clear();
   return [all[at]!, all[at + 1]!];
@@ -209,7 +214,7 @@ describe('the payments, the offer and the name (002:T248)', () => {
       read(item('payment_confirmed', { person: TEACHER, purchase }));
     expect(await paid({ sessionCount: 8, weeklyTimes: 1, firstSessionStartsAt: first })).toEqual([
       'تم تأكيد الدفع',
-      'مسار الحفظ · 8 حلقات · كل يوم السبت 6:00 م من 12 ديسمبر',
+      'مسار الحفظ · 8 حلقات · كل يوم سبت 6:00 م من 12 ديسمبر',
     ]);
     expect((await paid({ sessionCount: 8, weeklyTimes: 2, firstSessionStartsAt: first }))[1]).toBe(
       'مسار الحفظ · 8 حلقات · أول حلقة السبت، 12 ديسمبر 6:00 م',
@@ -247,6 +252,50 @@ describe('the payments, the offer and the name (002:T248)', () => {
         'زياد سامي · اكتب العرض وأرسله.',
       ]);
     }
+  });
+
+  // 005:T053 (SRS DEC-194): a make-up to choose, one booked, and a session postponed or cancelled.
+  it('a make-up and a changed session name the other party and the session’s own time', async () => {
+    const session = { startsAt: '2026-12-12T16:00:00.000Z', scheduled: false };
+    for (const [kind, title] of [
+      ['makeup_proposed', 'حلقة تعويضية في انتظار اختيار موعدها'],
+      ['makeup_booked', 'حُجز موعد حلقة تعويضية'],
+      ['session_time_changed', 'تغيير في موعد إحدى حلقاتك'],
+    ] as const) {
+      expect(await read(item(kind, { person: TEACHER, session }))).toEqual([
+        title,
+        'الشيخ أحمد المصري · السبت، 12 ديسمبر · 6:00 م',
+      ]);
+    }
+    expect((await read(item('makeup_booked', { person: TEACHER })))[1]).toBe(
+      'الموعد وتفاصيله في التطبيق.',
+    );
+  });
+
+  // 005:T054 (SRS DEC-201): a renewal is paid before its end; a request names who sent it.
+  it('an opened renewal names the teacher and «ادفع قبل…» while it is open', async () => {
+    const renewal = (payBy?: string) =>
+      item('renewal_opened', { person: TEACHER, ...(payBy === undefined ? {} : { payBy }) });
+    expect(await read(renewal('2026-12-15T10:00:00.000Z'))).toEqual([
+      'تجديد الباقة متاح الآن',
+      'الشيخ أحمد المصري · ادفع قبل 15 ديسمبر 12:00 م',
+    ]);
+    expect((await read(renewal()))[1]).toBe('الشيخ أحمد المصري · مسار الحفظ');
+    expect((await read(renewal('2026-12-15T10:00:00.000Z'), undefined, 'ltr'))[0]).toBe(
+      'Your renewal is open',
+    );
+  });
+
+  it('a weekly-time request names who sent it, to either reader', async () => {
+    const asked = (person: NotificationItem['person']) => item('time_request_received', { person });
+    expect(await read(asked(STUDENT))).toEqual([
+      'طلب تغيير في المواعيد الأسبوعية',
+      'زياد سامي · مسار الحفظ',
+    ]);
+    expect((await read(asked(TEACHER)))[1]).toBe('الشيخ أحمد المصري · مسار الحفظ');
+    expect((await read(asked(TEACHER), undefined, 'ltr'))[0]).toBe(
+      'A request to change a weekly time',
+    );
   });
 
   it('a payment that failed or ran out, and the certificate’s name', async () => {

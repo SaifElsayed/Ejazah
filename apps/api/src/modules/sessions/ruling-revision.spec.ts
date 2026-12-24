@@ -40,7 +40,10 @@ describe('revisionRefusal (FR-472)', () => {
     'refuses a session reclassified %s SESSION_UNDER_REVIEW, before anything else',
     (status) => {
       expect(
-        revisionRefusal({ ...ruling, status, makeupStartsAt: STARTED, disputes: [FIRST, LATER] }, CLOSED),
+        revisionRefusal(
+          { ...ruling, status, makeupStartsAt: STARTED, disputes: [FIRST, LATER] },
+          CLOSED,
+        ),
       ).toEqual({ code: 'SESSION_UNDER_REVIEW' });
     },
   );
@@ -63,9 +66,9 @@ describe('revisionRefusal (FR-472)', () => {
     expect(
       revisionRefusal({ ...ruling, makeupStartsAt: STARTED, disputes: [FIRST, LATER] }, atClose),
     ).toEqual({ code: 'RULING_FINAL', cause: 'window_closed' });
-    expect(revisionRefusal({ ...ruling, makeupStartsAt: STARTED, disputes: [FIRST, LATER] }, OPEN)).toEqual(
-      { code: 'RULING_FINAL', cause: 'makeup_started' },
-    );
+    expect(
+      revisionRefusal({ ...ruling, makeupStartsAt: STARTED, disputes: [FIRST, LATER] }, OPEN),
+    ).toEqual({ code: 'RULING_FINAL', cause: 'makeup_started' });
   });
 
   it('refuses RULING_SUPERSEDED when a later dispute of the session was resolved, and admits the later one', () => {
@@ -107,5 +110,66 @@ describe('revisionRefusal: until the make-up starts (003:T131, Q-8d)', () => {
 
   it('admits a revision with a remedy offered and no make-up booked, inside the window', () => {
     expect(revisionRefusal(monday, at('2026-12-01T10:00:00Z'))).toBeNull();
+  });
+});
+
+// 004:T113 (SRS DEC-196; the review of every case, A-C4): the session ends Monday 16:45Z, its window
+// closes Thursday 16:45Z; the objection came on Thursday and is ruled on Friday 10:00Z.
+describe('revisionRefusal: for 24 hours after the ruling (004:T113)', () => {
+  const MONDAY_END = new Date('2026-11-30T16:45:00Z');
+  const RULED = new Date('2026-12-04T10:00:00Z');
+  const hours = { disputeWindowHours: 72, rulingRevisionHours: 24 };
+  const at = (iso: string) => ({ ...hours, now: new Date(iso) });
+  const ruled = (resolvedAt: Date): RevisableRuling => ({
+    ...ruling,
+    dispute: { ...FIRST, resolvedAt },
+    scheduledEndAt: MONDAY_END,
+    enrollmentRunning: true,
+    shareReleased: false,
+  });
+  const late = ruled(RULED);
+  const final = (cause: string) => ({ code: 'RULING_FINAL', cause });
+
+  it('a ruling given after the dispute window is revisable until 24 hours after it, and final from it', () => {
+    expect(revisionRefusal(late, at('2026-12-04T10:01:00Z'))).toBeNull();
+    expect(revisionRefusal(late, at('2026-12-05T09:59:59.999Z'))).toBeNull();
+    expect(revisionRefusal(late, at('2026-12-05T10:00:00Z'))).toEqual(final('window_closed'));
+  });
+
+  it('an early ruling keeps the dispute window, the later of the two', () => {
+    const early = ruled(new Date('2026-12-01T10:00:00Z'));
+    expect(revisionRefusal(early, at('2026-12-03T16:44:59.999Z'))).toBeNull();
+    expect(revisionRefusal(early, at('2026-12-03T16:45:00Z'))).toEqual(final('window_closed'));
+  });
+
+  it('with the setting at 0, the dispute window alone', () => {
+    const off = { ...at('2026-12-04T10:01:00Z'), rulingRevisionHours: 0 };
+    expect(revisionRefusal(late, off)).toEqual(final('window_closed'));
+  });
+
+  it('is never revisable from the make-up’s start', () => {
+    const made = { ...late, makeupStartsAt: new Date('2026-12-04T18:00:00Z') };
+    expect(revisionRefusal(made, at('2026-12-04T17:59:59.999Z'))).toBeNull();
+    expect(revisionRefusal(made, at('2026-12-04T18:00:00Z'))).toEqual(final('makeup_started'));
+  });
+
+  it('past the dispute window, not once the enrollment runs no longer nor its share was released', () => {
+    const now = at('2026-12-04T10:01:00Z');
+    expect(revisionRefusal({ ...late, enrollmentRunning: false }, now)).toEqual(
+      final('enrollment_ended'),
+    );
+    expect(revisionRefusal({ ...late, shareReleased: true }, now)).toEqual(final('share_released'));
+  });
+
+  it('inside the dispute window neither is asked: a ruling that ended its enrollment is revised', () => {
+    const early = { ...ruled(new Date('2026-12-01T10:00:00Z')), enrollmentRunning: false };
+    expect(
+      revisionRefusal({ ...early, shareReleased: true }, at('2026-12-02T10:00:00Z')),
+    ).toBeNull();
+  });
+
+  it('keeps the dispute window alone where either is not known', () => {
+    const { enrollmentRunning: _running, ...unknown } = late;
+    expect(revisionRefusal(unknown, at('2026-12-04T10:01:00Z'))).toEqual(final('window_closed'));
   });
 });

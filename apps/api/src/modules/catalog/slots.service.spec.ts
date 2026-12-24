@@ -60,14 +60,14 @@ function stored(values: Partial<Stored> & Pick<Stored, 'dayOfWeek' | 'startTimeL
   };
 }
 
-/** A kept make-up time of `TEACHER`, Cairo, 30 minutes unless given. */
+/** A kept make-up time of `TEACHER`, Cairo, an hour unless given. */
 function keptTime(
   values: Partial<MakeupTimeRow> & Pick<MakeupTimeRow, 'dayOfWeek' | 'startTimeLocal'>,
 ): MakeupTimeRow {
   sequence += 1;
   return {
     id: `0199d0a0-0000-7000-8000-${String(sequence).padStart(12, '0')}`,
-    durationMinutes: 30,
+    durationMinutes: 60,
     timezone: 'Africa/Cairo',
     createdAt: new Date('2026-10-01T09:00:00Z'),
     ...values,
@@ -272,6 +272,35 @@ describe('teacher.slots.create and the make-up times (003:T129; Q-7 (a), Q-11 (a
     );
   });
 
+  // 003:T156 (SRS DEC-195): a make-up time shorter than the new time does not count.
+  it.each([
+    [30, [30, 30], 'taken'],
+    [45, [45, 60], 'taken'],
+    [45, [30, 60], 'refused'],
+    [60, [45, 45, 60], 'refused'],
+    [60, [60, 60, 30], 'taken'],
+  ] as const)(
+    'a %i-minute time over make-up times of %j minutes is %s',
+    async (length, kept, is) => {
+      const { log, lines } = recordingLog();
+      const { service, slots } = world({
+        makeupTimes: kept.map((durationMinutes, at) =>
+          keptTime({ dayOfWeek: 5, startTimeLocal: `0${String(at + 1)}:00:00`, durationMinutes }),
+        ),
+      });
+      const asked = service.create(TEACHER, { ...input, durationMinutes: length }, log);
+      if (is === 'taken') {
+        await expect(asked).resolves.toMatchObject({ durationMinutes: length });
+        return;
+      }
+      await expect(asked).rejects.toEqual(conflict('makeup_times_required'));
+      expect(slots.size).toBe(0);
+      expect(lines.map(({ fields }) => fields)).toEqual([
+        { teacherUserId: TEACHER, errorCode: 'CONFLICT', reason: 'makeup_times_required' },
+      ]);
+    },
+  );
+
   it('takes the slot at exactly the minimum', async () => {
     await expect(world({ minimum: 2 }).service.create(TEACHER, input, LOG)).resolves.toMatchObject({
       state: 'free',
@@ -343,6 +372,62 @@ describe('teacher.slots.create and the make-up times (003:T129; Q-7 (a), Q-11 (a
       second.service.update(TEACHER, { slotId: inactive.id, isActive: true }, LOG),
     ).rejects.toEqual(refusal('SLOT_OVERLAP'));
     expect(second.slots.get(inactive.id)?.isActive).toBe(false);
+  });
+});
+
+// 003:T156 as extended (the owner's «موافق عالكل», 2026-12-24; SRS DEC-195).
+describe('teacher.slots.update and the make-up times (003:T156)', () => {
+  const SHORT_TIMES = TWO_TIMES.map((time) => ({ ...time, durationMinutes: 30 }));
+  const half = (values: Partial<Stored> = {}) =>
+    stored({ dayOfWeek: 2, startTimeLocal: '09:00:00', durationMinutes: 30, ...values });
+
+  it.each([
+    [
+      'opening a closed hour again',
+      half({ durationMinutes: 60, isActive: false }),
+      { isActive: true },
+    ],
+    ['making an open time longer', half(), { durationMinutes: 60 as const }],
+    [
+      'opening one again longer',
+      half({ isActive: false }),
+      { isActive: true, durationMinutes: 45 as const },
+    ],
+  ])(
+    'refuses %s while fewer than the minimum are as long, writes nothing and logs one line',
+    async (_name, slot, change) => {
+      const { service, events } = world({ slots: [slot], makeupTimes: SHORT_TIMES });
+      const { log, lines } = recordingLog();
+      await expect(service.update(TEACHER, { slotId: slot.id, ...change }, log)).rejects.toEqual(
+        conflict('makeup_times_required'),
+      );
+      expect(events.filter((event) => event.startsWith('update'))).toEqual([]);
+      expect(lines.map(({ fields }) => fields)).toEqual([
+        {
+          teacherUserId: TEACHER,
+          slotId: slot.id,
+          errorCode: 'CONFLICT',
+          reason: 'makeup_times_required',
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ['moving an open hour', half({ durationMinutes: 60 }), { startTimeLocal: '12:00' }],
+    ['making it shorter', half({ durationMinutes: 60 }), { durationMinutes: 45 as const }],
+    ['closing it', half({ durationMinutes: 60 }), { isActive: false }],
+    [
+      'making a closed one longer, still closed',
+      half({ isActive: false }),
+      { durationMinutes: 60 as const },
+    ],
+    ['opening one again as long as they are', half({ isActive: false }), { isActive: true }],
+  ])('takes %s', async (_name, slot, change) => {
+    const { service } = world({ slots: [slot], makeupTimes: SHORT_TIMES });
+    await expect(
+      service.update(TEACHER, { slotId: slot.id, ...change }, LOG),
+    ).resolves.toMatchObject(change);
   });
 });
 

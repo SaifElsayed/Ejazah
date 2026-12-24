@@ -5,7 +5,7 @@
 //
 // ORDER BEFORE CALL (`record`, on the sweep's transaction, the programme's and the enrollment's rows
 // held by the caller). The month's order is written `created`, `automatic`, its attempt, with no
-// gateway id and `expires_at` = the database's clock + `slot_hold_ttl_minutes` (10); its charge is the
+// gateway id and `expires_at` = the database's clock + `slot_hold_ttl_minutes` (15); its charge is the
 // frozen quotes' month in the student's currency, the instalment fee in it (006:T061; FR-811), or, with no
 // quote, the month's sessions at the offer's per-session price after the assessment's fee (006:T027, SRS
 // DEC-117: (total − fee) ÷ N, the last month the remainder; the fee only where the assessment was

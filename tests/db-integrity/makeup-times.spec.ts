@@ -9,7 +9,9 @@
 //   - a weekly time and a make-up time on one time, in both orders: the second is refused
 //     `SLOT_OVERLAP`;
 //   - two deletes at the minimum (three kept, `makeup_times_minimum` 2): the second is refused
-//     `CONFLICT` `makeup_times_minimum`.
+//     `CONFLICT` `makeup_times_minimum`;
+//   - 003:T156 (SRS DEC-195): a long make-up time's delete and a weekly time as long, in both orders:
+//     the second is refused.
 // HOW A RACE IS STAGED, as `teacher-slots.spec.ts` stages it: transaction A writes and stays open;
 // transaction B starts its write and is seen waiting on a lock by a watcher reading
 // `pg_stat_activity`, so the order is the database's, not timing's; then A commits and B ends.
@@ -228,8 +230,8 @@ describe('two creates on one time leave one (kernel.md, the make-up time’s row
 describe('a weekly time and a make-up time on one time leave one (Q-1 (a))', () => {
   it('a weekly slot waits on a make-up time’s create, then is refused SLOT_OVERLAP', async () => {
     const teacherId = await makeUser(db);
-    await keptTime(teacherId, 5, '05:00:00', 30);
-    await keptTime(teacherId, 5, '06:00:00', 30);
+    await keptTime(teacherId, 5, '05:00:00', 60);
+    await keptTime(teacherId, 5, '06:00:00', 60);
     const ended = await race(
       (tx) =>
         catalogOn(tx).makeupTimes.create(
@@ -251,8 +253,8 @@ describe('a weekly time and a make-up time on one time leave one (Q-1 (a))', () 
 
   it('a make-up time waits on a weekly slot’s create, then is refused SLOT_OVERLAP', async () => {
     const teacherId = await makeUser(db);
-    await keptTime(teacherId, 5, '05:00:00', 30);
-    await keptTime(teacherId, 5, '06:00:00', 30);
+    await keptTime(teacherId, 5, '05:00:00', 60);
+    await keptTime(teacherId, 5, '06:00:00', 60);
     const ended = await race(
       (tx) =>
         catalogOn(tx).slots.create(
@@ -301,6 +303,44 @@ describe('two deletes at the minimum leave the minimum (makeup_times_minimum 2)'
       false,
       false,
     ]);
+  });
+});
+
+describe('a weekly time and the delete of a make-up time as long as it (003:T156)', () => {
+  const SUNDAY_HOUR = {
+    dayOfWeek: 0,
+    startTimeLocal: '10:00',
+    durationMinutes: 60,
+  } as const;
+  /** Two make-up times of an hour and one of 30 minutes; the first long one's id. */
+  async function keptTimes() {
+    const teacherId = await makeUser(db);
+    const long = await keptTime(teacherId, 1, '16:00:00', 60);
+    await keptTime(teacherId, 3, '20:00:00', 60);
+    await keptTime(teacherId, 6, '16:00:00', 30);
+    return { teacherId, long };
+  }
+
+  it('the delete waits on the weekly time’s create, then is refused CONFLICT makeup_times_for_weekly', async () => {
+    const { teacherId, long } = await keptTimes();
+    const ended = await race(
+      (tx) =>
+        catalogOn(tx).slots.create(teacherId, { ...SUNDAY_HOUR, idempotencyKey: key() }, SILENT),
+      (tx) => catalogOn(tx).makeupTimes.delete(teacherId, { id: long }, SILENT),
+    );
+    expect(ended).toEqual({ thrown: 'CONFLICT makeup_times_for_weekly' });
+    expect((await timesOf(teacherId)).every(({ deleted_at }) => deleted_at === null)).toBe(true);
+  });
+
+  it('the weekly time waits on the delete, then is refused CONFLICT makeup_times_required', async () => {
+    const { teacherId, long } = await keptTimes();
+    const ended = await race(
+      (tx) => catalogOn(tx).makeupTimes.delete(teacherId, { id: long }, SILENT),
+      (tx) =>
+        catalogOn(tx).slots.create(teacherId, { ...SUNDAY_HOUR, idempotencyKey: key() }, SILENT),
+    );
+    expect(ended).toEqual({ thrown: 'CONFLICT makeup_times_required' });
+    expect(await slotCount(teacherId)).toBe(0);
   });
 });
 

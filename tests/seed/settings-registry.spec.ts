@@ -104,9 +104,10 @@ describe('the settings registry (T002, R-410)', () => {
   // 002:T229 (batch B): raised to 2026-12-18 with the Terms' new sections.
   // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): raised to 2026-12-19 with the
   // assessment fee's line (§7). 004:T109 and 006:T080: 2026-12-23, the attendance lines and the fee's.
-  it('plants the Terms version 2026-12-23 by default, in the registry and the seed', () => {
-    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12-23');
-    expect(seeded.get('terms_version')).toBe('2026-12-23');
+  // 006:T082: 2026-12-24, the fee where the teacher does not go on.
+  it('plants the Terms version 2026-12-24 by default, in the registry and the seed', () => {
+    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12-24');
+    expect(seeded.get('terms_version')).toBe('2026-12-24');
   });
 
   // R1 T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements): the days
@@ -265,7 +266,7 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
     ['programme_offer_hours', 'hours', { shape: 'number', value: atLeast(1) }, 24],
     // 006:T079 (SRS DEC-183): the offer's own time, 0 by default (open), and the quiet days.
     ['programme_offer_limit_hours', 'hours', { shape: 'number', value: atLeast(0) }, 0],
-    ['programme_offer_quiet_days', 'days', { shape: 'number', value: atLeast(1) }, 7],
+    ['programme_offer_quiet_days', 'days', { shape: 'number', value: atLeast(1) }, 3],
     // 006:T035 (B-FA lane k, rule d; FR-765; the owner's «خليهم 72 ساعة»): 72 hours, was 48.
     ['programme_pay_rest_hours', 'hours', { shape: 'number', value: atLeast(1) }, 72],
     ['programme_stop_request_days', 'days', { shape: 'number', value: atLeast(1) }, 7],
@@ -330,19 +331,19 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
   });
 
   // 006:T019 (B-P4's conflict check, Q-5 (b), the owner, 2026-11-25; SRS DEC-114, §3.14): the hours
-  // before `payBy` the student's «pay before» line shows from, 12 by default. 006:T035 (B-FA lane k,
+  // before `payBy` the student's «pay before» line shows from, 12 by default (24 since 2026-12-24, DEC-200). 006:T035 (B-FA lane k,
   // rule d; FR-765): 1 to 71, below the 72 hours to pay the rest (were 1 to 47 under the 48), on the
   // panel's booking page, bound to its own §3.14 row.
-  it('takes the reminder’s hours as a whole number from 1 to 71, defaulting to 12 (DEC-114, T035)', () => {
+  it('takes the reminder’s hours as a whole number from 1 to 71, defaulting to 24 (DEC-114, T035, DEC-200)', () => {
     expect(at('programme_pay_reminder_hours')).toMatchObject({
       unit: 'hours',
       bounds: { shape: 'number', value: atLeast(1, 71) },
       group: 'booking',
-      default: 12,
+      default: 24,
       srsRow:
         "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 71)",
     });
-    expect(seeded.get('programme_pay_reminder_hours')).toBe(12);
+    expect(seeded.get('programme_pay_reminder_hours')).toBe(24);
     expect(settingRefusal('programme_pay_reminder_hours', 1)).toBeUndefined();
     expect(settingRefusal('programme_pay_reminder_hours', 71)).toBeUndefined();
     expect(settingRefusal('programme_pay_reminder_hours', 0)).not.toBeUndefined();
@@ -900,7 +901,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
     // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
     // 004:T109: + attendance_wait_minutes (181 + 1). 005:T052: + session_waiting_push_minutes (184 + 1).
-    expect(registryKeys).toHaveLength(185);
+    // 004:T113, T114: + ruling_revision_hours and move_request_answer_hours (185 + 2).
+    expect(registryKeys).toHaveLength(187);
   });
 });
 
@@ -963,7 +965,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
     // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
     // 004:T109: + attendance_wait_minutes (181 + 1). 005:T052: + session_waiting_push_minutes (184 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(185);
+    // 004:T113, T114: + ruling_revision_hours and move_request_answer_hours (185 + 2).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(187);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1209,7 +1212,7 @@ describe('the pricing settings (006:T054)', () => {
       'exchange_rate_jump_percent',
       'percent',
       between(1, 100),
-      20,
+      10,
       'Exchange rates: the move from the last rate past which a new one waits for an Administrator (percent, 1 to 100)',
     ],
   ] as const)(
@@ -1375,6 +1378,30 @@ describe('session_waiting_push_minutes (005:T052)', () => {
     expect(settingRefusal(KEY, 0)).toBeUndefined();
     expect(settingRefusal(KEY, -1)).toBe('invalid');
     expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+});
+
+// 004:T113 and T114 (SRS §3.14's rows of 2026-12-24, DEC-196, DEC-197): the hours a ruling may still be
+// corrected in, and the least a move request leaves to answer it; 0 turns either off (185 → 187).
+describe('ruling_revision_hours and move_request_answer_hours (004:T113, T114)', () => {
+  const ROWS = [
+    ['ruling_revision_hours', 24, 168],
+    ['move_request_answer_hours', 6, 48],
+  ] as const;
+
+  it.each(ROWS)('%s is whole hours, default %i, 0 to %i', (key, fallback, most) => {
+    expect(SETTINGS_REGISTRY[key]).toMatchObject({
+      unit: 'hours',
+      group: 'sessions',
+      default: fallback,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: most } },
+    });
+    expect(seeded.get(key)).toBe(fallback);
+    expect(settingRefusal(key, 0)).toBeUndefined();
+    expect(settingRefusal(key, most)).toBeUndefined();
+    expect(settingRefusal(key, most + 1)).not.toBeUndefined();
+    expect(settingRefusal(key, -1)).not.toBeUndefined();
+    expect(settingRefusal(key, 1.5)).toBe('invalid');
   });
 });
 

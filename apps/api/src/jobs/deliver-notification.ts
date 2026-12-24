@@ -28,11 +28,12 @@
 // title or a body never reaches a log (R-SEC-2).
 //
 // A PUSH THAT IS TRUE FOR A WHILE (005:T052; SRS DEC-192). The two that say the other party waits in the
-// session go out to wake a sleeping phone, and are never told late: they are good until the session's
-// join window ends (its start and `join_window_minutes`), the provider is told how long is left, and one
-// whose time passed in a retry or a re-send, or whose session is no longer on, is skipped
-// (`no_longer_true`). Their title names the other party by the title of their gender, the recipient's
-// own: the two of a session are of one gender.
+// session go out to wake a sleeping phone, and are never told late: they are good until the last entry
+// that can hold the session (004:T110; SRS DEC-193: its start, `join_window_minutes` and
+// `attendance_wait_minutes`), the provider is told how long is left, and one whose time passed in a
+// retry or a re-send, or whose session is no longer on, is skipped (`no_longer_true`). Their title names
+// the other party by the title of their gender, the recipient's own: the two of a session are of one
+// gender.
 import { addMinutes } from '@ijazah/time';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { z } from 'zod';
@@ -63,10 +64,17 @@ const WAITING_KINDS: ReadonlySet<NotificationKind> = new Set([
   'session_student_waiting',
 ]);
 
-/** 005:T052: how long after its session's start a waiting push may still be sent. */
-export const WAITING_PUSH_VALID_SETTING = 'join_window_minutes';
+/** 005:T052, 004:T110: how long after its session's start a waiting push may still be sent, together. */
+export const WAITING_PUSH_VALID_SETTINGS = [
+  'join_window_minutes',
+  'attendance_wait_minutes',
+] as const;
+
+/** 005:T053: the reminders' offsets; the last before a session is the one sent to wake the phone. */
+export const REMINDER_OFFSETS_SETTING = 'reminder_offsets_minutes';
 
 const wholeMinutes = z.int().nonnegative();
+const offsetsMinutes = z.array(z.int().positive());
 
 /** What the job reads and marks, from the notifications module's entry (`createNotificationDeliveries`). */
 export interface NotificationDeliveryStore {
@@ -112,7 +120,10 @@ export interface DeliverNotificationOptions {
   readonly recipients: PushRecipients;
   readonly push: PushPort;
   readonly render: PushRenderer;
-  /** 005:T052: `join_window_minutes` and the session's start, read for a waiting push. */
+  /**
+   * 005:T052, T053: `join_window_minutes`, `attendance_wait_minutes`, `reminder_offsets_minutes` and the
+   * session's start, read for a waiting push and a reminder.
+   */
   readonly settings: SettingsReader;
   readonly sessionStartOf: SessionStartOf;
   readonly log: DeliveryLog;
@@ -204,17 +215,41 @@ export function deliverNotification({
     log.info(fields, 'A notification push was skipped');
   };
 
-  /** 005:T052: the whole seconds a waiting push is still good for, 0 once it is not; else undefined. */
+  /**
+   * 005:T053 (SRS DEC-200): the whole seconds until its session for the last reminder before it, which
+   * is sent to wake the phone and is worth nothing once the session began; undefined for an earlier
+   * reminder, and for a session begun or no longer to be held, sent as any other push.
+   */
+  async function lastReminderFor(startsAt: Date | null): Promise<number | undefined> {
+    const offsets = await settings.read(REMINDER_OFFSETS_SETTING, offsetsMinutes);
+    if (startsAt === null || offsets.length === 0) return undefined;
+    const now = clock();
+    const last = new Date(addMinutes(startsAt, -Math.min(...offsets)));
+    const left = secondsUntil(startsAt.toISOString(), now);
+    return left > 0 && now.getTime() >= last.getTime() ? left : undefined;
+  }
+
+  /**
+   * 005:T052: the whole seconds a waiting push is still good for, 0 once it is not; 005:T053: the last
+   * reminder's until its session; else undefined.
+   */
   async function validFor({
     kind,
     userId,
     payload: { sessionId },
   }: NotificationDelivery): Promise<number | undefined> {
+    if (kind === 'session_reminder') {
+      return lastReminderFor(
+        sessionId === undefined ? null : await sessionStartOf(userId, sessionId),
+      );
+    }
     if (!WAITING_KINDS.has(kind)) return undefined;
     const startsAt = sessionId === undefined ? null : await sessionStartOf(userId, sessionId);
     if (startsAt === null) return 0;
-    const minutes = await settings.read(WAITING_PUSH_VALID_SETTING, wholeMinutes);
-    return secondsUntil(addMinutes(startsAt, minutes), clock());
+    const [joinWindow, wait] = await Promise.all(
+      WAITING_PUSH_VALID_SETTINGS.map((key) => settings.read(key, wholeMinutes)),
+    );
+    return secondsUntil(addMinutes(startsAt, (joinWindow ?? 0) + (wait ?? 0)), clock());
   }
 
   async function pruneStale(

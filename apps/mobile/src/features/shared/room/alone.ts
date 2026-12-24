@@ -6,6 +6,11 @@
 // not hold yet, that it is in the room since `since`. Nothing once the two have met, nor for one who
 // was gone at the moment to stay until and came back. The threshold two together are measured by is
 // not said (the owner, 2026-12-23).
+//
+// 004:T110 (SRS DEC-193): two who met hold the session when each entered by `stayUntil` (minute 15).
+// Whoever entered after it, and they alone, reads that it may not be counted, alone or with the other:
+// said once the record read after that moment holds no earlier entry of theirs (`countsIfMet`), so a
+// session read before it is read again first. A server that does not answer it leaves T109's words.
 import type { SessionsGetOutput } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useEffect, useRef, useState } from 'react';
@@ -17,7 +22,9 @@ export type AloneLine =
   | { readonly kind: 'stay'; readonly until: string }
   | { readonly kind: 'counted' }
   /** They came after this instant, the join window's end. */
-  | { readonly kind: 'late'; readonly entryUntil: string };
+  | { readonly kind: 'late'; readonly entryUntil: string }
+  /** T110: they entered past the last moment that can hold the session with the other. */
+  | { readonly kind: 'mayNotCount' };
 
 const MS_PER_SECOND = 1_000;
 /** How often the session is read again once the moment has come, until the server says «counted». */
@@ -27,12 +34,17 @@ const REREAD_MS = 30_000;
 const inTime = ({ enteredInTime, entryUntil }: Attendance, since: number): boolean =>
   enteredInTime || since <= new Date(entryUntil).getTime();
 
+/** T110: this phone joined after the last moment to enter, and the server knows no earlier entry. */
+const tooLate = ({ countsIfMet, stayUntil }: Attendance, since: number): boolean =>
+  countsIfMet === false && since > new Date(stayUntil).getTime();
+
 /** The line at `now` for a party alone in the room since `since` (both in milliseconds). */
 export function aloneLineAt(
   attendance: Attendance,
   since: number,
   now: number,
 ): AloneLine | undefined {
+  if (tooLate(attendance, since)) return { kind: 'mayNotCount' };
   const { entryUntil, stayUntil, stayed, met } = attendance;
   if (met) return undefined;
   if (stayed) return { kind: 'counted' };
@@ -45,7 +57,8 @@ export function aloneLineAt(
 /**
  * The room's line for a party alone in it, and the session read again when the moment to stay until
  * comes. Nothing before the room is joined, while the counterparty is there, nor after they left until
- * the session has been read again, which says whether the two have met.
+ * the session has been read again, which says whether the two have met. T110: whoever entered too late
+ * reads their one line with the counterparty there too.
  */
 export function useAloneLine({
   attendance,
@@ -72,7 +85,11 @@ export function useAloneLine({
   if (company.here !== counterpartyPresent) {
     setCompany({ here: counterpartyPresent, leftAt: counterpartyPresent ? 0 : Date.now() });
   }
+  const late =
+    attendance !== undefined && since !== undefined && joined && tooLate(attendance, since);
+  const readBefore = late && readAt <= new Date(attendance.stayUntil).getTime();
   const alone =
+    !late &&
     attendance !== undefined &&
     since !== undefined &&
     joined &&
@@ -84,6 +101,9 @@ export function useAloneLine({
   useEffect(() => {
     read.current = reread;
   });
+  useEffect(() => {
+    if (readBefore) read.current();
+  }, [readBefore]);
   useEffect(() => {
     if (!counting || stayUntil === undefined) return undefined;
     let timer: ReturnType<typeof setTimeout>;
@@ -97,5 +117,5 @@ export function useAloneLine({
     next(true);
     return () => clearTimeout(timer);
   }, [counting, stayUntil]);
-  return alone ? aloneLineAt(attendance, since, now) : undefined;
+  return alone || (late && !readBefore) ? aloneLineAt(attendance, since, now) : undefined;
 }

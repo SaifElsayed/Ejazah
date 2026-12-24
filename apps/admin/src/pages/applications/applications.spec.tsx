@@ -512,6 +512,8 @@ describe('approval (FR-161)', () => {
     expect(
       dialog.getByText(ar('admin.dialogs.confirm.approveApplication.effects.approved')),
     ).toBeTruthy();
+    // 002:T289: nothing sends one, and the dialog says so.
+    expect(dialog.getByText(/^لا يصل إشعار إلى .*، ويظهر الاعتماد في التطبيق\.$/u)).toBeTruthy();
     expect(dialog.getByText(ar('admin.dialogs.confirm.common.footerNoteHistory'))).toBeTruthy();
     fireEvent.change(dialog.getByLabelText(ar('admin.dialogs.confirm.common.noteLabel')), {
       target: { value: 'مطابق' },

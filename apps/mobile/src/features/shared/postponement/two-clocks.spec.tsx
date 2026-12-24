@@ -291,6 +291,47 @@ describe('the times not read (m13)', () => {
   });
 });
 
+// 004:T114 (SRS DEC-197): the session chosen may not be moved: the sheet says why, its button off.
+describe('a session no request may be sent for (T114)', () => {
+  it.each(['student', 'teacher'] as const)('says why to the %s, nothing sent', async (viewer) => {
+    const sheet = within(() => (
+      <MoveOneSheet
+        enrollmentId="0193a6f0-0000-7000-8000-0000000000e1"
+        sessions={[one]}
+        next={one}
+        viewer={viewer}
+        zone={RIYADH}
+        onClose={() => undefined}
+      />
+    ));
+    const none = { available: false, options: [], noticeHours: 18, perWeek: 1 };
+    const cases = [
+      [{ unavailable: 'too_late' }, (d: Direction) => said(d, 'session.cancellation.tooLate')],
+      [
+        { unavailable: 'weekly_limit', nextRequestAt: NEW },
+        (d: Direction) =>
+          said(d, 'session.cancellation.weeklyLimit', { when: when(d, NEW, RIYADH) }),
+      ],
+      [
+        { unavailable: 'no_makeup_time' },
+        (d: Direction) => said(d, 'session.cancellation.unavailable'),
+      ],
+    ] as const;
+    for (const [why, line] of cases) {
+      mockSessions.cancellation.moveOptions.query.mockResolvedValue({ ...none, ...why });
+      queries.removeQueries({ queryKey: ['sessions'] });
+      await inBothDirections(sheet, async (_rendered, direction) => {
+        await fireEvent.press((await screen.findAllByRole('radio'))[0]!);
+        expect(await screen.findByText(line(direction))).toBeTruthy();
+        const send = screen.getByRole('button', {
+          name: said(direction, 'session.cancellation.form.send'),
+        });
+        expect(send.props.accessibilityState).toMatchObject({ disabled: true });
+      });
+    }
+  });
+});
+
 describe('the weekly change’s answer names the teacher’s city once (M11)', () => {
   const SLOT = { slotId: 'a', dayOfWeek: 6, startTimeLocal: '18:00', durationMinutes: 45 };
   const request = {

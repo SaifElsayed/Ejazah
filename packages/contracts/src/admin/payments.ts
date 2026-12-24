@@ -409,7 +409,16 @@ export const paymentsCaseAmount = z.discriminatedUnion('cause', [
     earlierAssessment_piasters: casePiasters.optional(),
   }),
   /** A teacher's dropout on recitation. */
-  z.object({ cause: z.literal('recitation_dropout'), ...sessionsRefund, ...excusableCap }),
+  z.object({
+    cause: z.literal('recitation_dropout'),
+    ...sessionsRefund,
+    ...excusableCap,
+    /**
+     * 006:T082 (SRS DEC-199): before the rest was paid: the refund is the assessment's fee, whole,
+     * taken or not. Absent otherwise. Additive (R-API-9).
+     */
+    assessmentOnly: z.literal(true).exactOptional(),
+  }),
   /** A close on a complaint against the student. */
   z.object({ cause: z.literal('student_complaint_close'), ...sessionsRefund }),
   /**
@@ -448,7 +457,14 @@ export const paymentsCaseAmount = z.discriminatedUnion('cause', [
 ]);
 
 /** Absent `amount`: the case's reason is not one that closes with an amount (Q-5 (a)). */
-export const paymentsCaseAmountOutput = z.object({ amount: paymentsCaseAmount.optional() });
+export const paymentsCaseAmountOutput = z.object({
+  amount: paymentsCaseAmount.optional(),
+  /**
+   * 006:T082 (SRS DEC-199): a session of the enrollment is under a dispute not ruled yet, so an amount
+   * that follows the outcomes may change with the ruling. Additive (R-API-9).
+   */
+  awaitsRuling: z.literal(true).optional(),
+});
 
 export type PaymentsCaseAmountInput = z.infer<typeof paymentsCaseAmountInput>;
 export type PaymentsCaseAmount = z.infer<typeof paymentsCaseAmount>;
