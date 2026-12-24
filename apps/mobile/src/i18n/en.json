@@ -1063,7 +1063,14 @@
         "ledeLate": "{gender, select, female {The Muallimah's offer is late. The administration is following up.} other {The Shaykh's offer is late. The administration is following up.}}",
         "reserved": "Your reserved times",
         "held": "Your times stay reserved until the offer arrives.",
-        "heldAgain": "{gender, select, female {Your times stay reserved until the offer arrives. If she does not send it in time, they are released and nothing is charged.} other {Your times stay reserved until the offer arrives. If he does not send it in time, they are released and nothing is charged.}}"
+        "heldAgain": "{gender, select, female {Your times stay reserved until the offer arrives. If she does not send it in time, they are released and nothing is charged.} other {Your times stay reserved until the offer arrives. If he does not send it in time, they are released and nothing is charged.}}",
+        "cancel": {
+          "action": "Cancel the request",
+          "title": "Cancel the request?",
+          "text": "Your weekly time becomes open to others. You have paid nothing for this request.",
+          "free": "This assessment still counts as one of your free assessments.",
+          "confirm": "Yes, cancel it"
+        }
       },
       "booking": {
         "assessmentAt": "Assessment session: {date} · {time}",

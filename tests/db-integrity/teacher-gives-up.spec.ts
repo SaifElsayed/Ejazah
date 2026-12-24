@@ -189,3 +189,76 @@ describe.skipIf(!requested)(
     });
   },
 );
+
+describe.skipIf(!requested)(
+  '006:T083: a student who waits for an offer with nothing paid cancels',
+  () => {
+    const cancel = ({ s, id }: One) =>
+      world.as(s, EG).programme.cancel({ enrollmentId: id, idempotencyKey: key() });
+    const stateOf = ({ id }: One) =>
+      world.database.enrollment.findUniqueOrThrow({
+        where: { id },
+        select: { status: true, cancellationReason: true },
+      });
+    const DECLINED = { status: 'cancelled', cancellationReason: 'offer_declined' };
+    /** The assessment's end, and so the offer's due instant, two days back. */
+    const late = ({ id }: One) => act.shiftLessons(id, -2 * 24 * 60);
+
+    it.each(['done', 'student_no_show'] as const)(
+      'a free assessment %s, the offer late: cancelled, its time free, still counted',
+      async (status) => {
+        await world.freeOffer('ijazah_track', admin);
+        const on = await world.teacher('male', 'ijazah_track');
+        const s = await world.student();
+        const one = { on, s, id: await world.bookFree(s, on) };
+        await world.database.session.updateMany({
+          where: { enrollmentId: one.id },
+          data: { status },
+        });
+        await late(one);
+        await expect(cancel(one)).resolves.toEqual({ ok: true });
+        expect(await stateOf(one)).toEqual(DECLINED);
+        expect(
+          await world.database.programme.findUniqueOrThrow({
+            where: { enrollmentId: one.id },
+            select: { state: true, freeReturnedAt: true },
+          }),
+        ).toEqual({ state: 'closed', freeReturnedAt: null });
+        // Another student takes the time.
+        await expect(world.held(await world.student(), on, EG)).resolves.toBeDefined();
+      },
+    );
+
+    it('booked again with a fee carried: told it stays his, and the next package takes it off', async () => {
+      const first = await assessed();
+      await offer(first);
+      await cancel(first);
+      const one = { ...first, id: await world.bookAgain(first.s, first.on) };
+      expect(await pageOf(one)).toMatchObject({ state: 'awaiting_offer', feeCarries: true });
+      await cancel(one);
+      expect(await stateOf(one)).toEqual(DECLINED);
+      const next = await world.bookAgain(one.s, one.on);
+      const { feeFromEnrollmentId } = await world.database.programme.findUniqueOrThrow({
+        where: { enrollmentId: next },
+        select: { feeFromEnrollmentId: true },
+      });
+      expect(feeFromEnrollmentId).toBe(first.id);
+    });
+
+    it('one who paid the fee: refused once the offer is late, and nothing is written', async () => {
+      const one = await assessed();
+      await late(one);
+      const refused = await cancel(one).then(
+        () => 'cancelled',
+        (error: unknown) => JSON.stringify(error),
+      );
+      expect(refused).toContain('offer_late');
+      expect(await stateOf(one)).toEqual({ status: 'confirmed', cancellationReason: null });
+      await expect(
+        world
+          .as(one.s, EG)
+          .programme.reportLateOffer({ enrollmentId: one.id, idempotencyKey: key() }),
+      ).resolves.toMatchObject({ reportedAt: expect.any(String) });
+    });
+  },
+);
